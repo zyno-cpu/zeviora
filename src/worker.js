@@ -3,6 +3,8 @@
 // Sign up:  request-otp (purpose signup) -> verify-otp -> signup
 // Log in:   login (email or @username + password)
 // Reset:    request-otp (purpose reset) -> verify-otp -> reset-password
+// Social:   GET /api/users/<u>, /followers, /following, POST /api/follow, /api/unfollow,
+//           GET /api/search, POST /api/avatar, GET /api/avatar/<u>, POST /api/account/delete
 // Other:    GET /api/me, POST /api/profile, POST /api/logout, POST /api/logout-all,
 //           POST /api/auth/change-password, GET /api/username/check
 
@@ -14,6 +16,8 @@ const TICKET_TTL = 15 * 60; // time to finish sign up / reset after the code
 const SESSION_TTL = 30 * 24 * 60 * 60; // 30 days ("keep me logged in")
 const SHORT_SESSION_TTL = 24 * 60 * 60; // 1 day (not kept)
 const MIN_AGE = 13;
+const USERNAME_CHANGE_DAYS = 14;
+const MAX_AVATAR_B64 = 200000; // about 150 KB
 const LOGIN_FAIL_LIMIT = 8; // wrong passwords per identifier ...
 const LOGIN_FAIL_WINDOW = 15 * 60; // ... in this many seconds
 const PBKDF2_ITER = 100000; // highest value Cloudflare Workers allows
@@ -143,6 +147,34 @@ function checkPassword(value) {
   return null;
 }
 
+function shapeUser(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    username: row.username,
+    bio: row.bio || '',
+    website: row.website || '',
+    hasAvatar: Boolean(row.has_avatar),
+  };
+}
+
+function cleanWebsite(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return null;
+  let text = value.trim();
+  if (text.length > 100) return null;
+  if (!/^https?:\/\//i.test(text)) text = `https://${text}`;
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!u.hostname.includes('.')) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
 function checkBirthdate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Enter your birthday.';
   const [y, m, d] = value.split('-').map(Number);
@@ -244,7 +276,8 @@ async function currentUser(request, env) {
   const tokenHash = await sha256(token);
   const user = await env.DB
     .prepare(
-      'SELECT users.id AS id, users.email AS email, users.name AS name, users.username AS username, users.bio AS bio ' +
+      'SELECT users.id AS id, users.email AS email, users.name AS name, users.username AS username, users.bio AS bio, ' +
+        'users.website AS website, users.username_changed_at AS username_changed_at, (users.avatar IS NOT NULL) AS has_avatar ' +
         'FROM sessions JOIN users ON users.id = sessions.user_id ' +
         'WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
     )
@@ -527,9 +560,40 @@ async function updateProfile(request, env) {
   if (!name) return json({ error: 'Enter your name (up to 50 characters).' }, 400);
   const bio = cleanBio(body.bio);
   if (bio === null) return json({ error: 'Bio can be up to 150 characters.' }, 400);
+  const website = cleanWebsite(body.website);
+  if (website === null) return json({ error: 'Enter a valid website link.' }, 400);
 
-  await env.DB.prepare('UPDATE users SET name = ?, bio = ? WHERE id = ?').bind(name, bio, user.id).run();
-  return json({ ok: true, user: { id: user.id, email: user.email, name, username: user.username, bio } });
+  let username = user.username;
+  let changedAt = user.username_changed_at || null;
+  if (typeof body.username === 'string' && body.username.trim() !== '') {
+    const u = checkUsername(body.username);
+    if (!u.ok) return json({ error: u.error }, 400);
+    if (u.username !== user.username) {
+      const t = now();
+      if (changedAt && t - changedAt < USERNAME_CHANGE_DAYS * 86400) {
+        const days = Math.ceil((USERNAME_CHANGE_DAYS * 86400 - (t - changedAt)) / 86400);
+        return json({ error: `You can change your username again in ${days} day${days === 1 ? '' : 's'}.` }, 429);
+      }
+      const taken = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(u.username).first();
+      if (taken) return json({ error: 'That username is taken.' }, 409);
+      username = u.username;
+      changedAt = t;
+    }
+  }
+
+  try {
+    await env.DB
+      .prepare('UPDATE users SET name = ?, bio = ?, website = ?, username = ?, username_changed_at = ? WHERE id = ?')
+      .bind(name, bio, website, username, changedAt, user.id)
+      .run();
+  } catch (err) {
+    if (String(err && err.message).includes('UNIQUE')) return json({ error: 'That username is taken.' }, 409);
+    throw err;
+  }
+  return json({
+    ok: true,
+    user: { id: user.id, email: user.email, name, username, bio, website, hasAvatar: Boolean(user.has_avatar) },
+  });
 }
 
 async function changePassword(request, env) {
@@ -573,6 +637,186 @@ async function logoutAll(request, env) {
   return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
 }
 
+// ---------- profile photo ----------
+
+async function setAvatar(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+  const body = await readBody(request);
+  const m = body && typeof body.image === 'string' ? /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(body.image) : null;
+  if (!m || m[1].length > MAX_AVATAR_B64) {
+    return json({ error: 'Use a JPEG photo under 150 KB.' }, 400);
+  }
+  let head = '';
+  try {
+    head = atob(m[1].slice(0, 8));
+  } catch {
+    return json({ error: 'That photo could not be read.' }, 400);
+  }
+  if (head.charCodeAt(0) !== 0xff || head.charCodeAt(1) !== 0xd8 || head.charCodeAt(2) !== 0xff) {
+    return json({ error: 'That photo could not be read.' }, 400);
+  }
+  await env.DB.prepare('UPDATE users SET avatar = ? WHERE id = ?').bind(m[1], user.id).run();
+  return json({ ok: true });
+}
+
+async function removeAvatar(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+  await env.DB.prepare('UPDATE users SET avatar = NULL WHERE id = ?').bind(user.id).run();
+  return json({ ok: true });
+}
+
+async function getAvatar(request, env, username) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const row = await env.DB.prepare('SELECT avatar FROM users WHERE username = ?').bind(username).first();
+  if (!row || !row.avatar) return new Response('Not found', { status: 404 });
+  const bin = atob(row.avatar);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(bytes, {
+    headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=60' },
+  });
+}
+
+// ---------- people: profile, follow, search ----------
+
+async function countsFor(env, userId) {
+  const a = await env.DB.prepare('SELECT COUNT(*) AS n FROM follows WHERE followee_id = ?').bind(userId).first();
+  const b = await env.DB.prepare('SELECT COUNT(*) AS n FROM follows WHERE follower_id = ?').bind(userId).first();
+  return { followers: a ? a.n : 0, following: b ? b.n : 0 };
+}
+
+async function getProfile(request, env, username) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const row = await env.DB
+    .prepare('SELECT id, username, name, bio, website, (avatar IS NOT NULL) AS has_avatar FROM users WHERE username = ?')
+    .bind(username)
+    .first();
+  if (!row) return json({ error: 'Account not found.' }, 404);
+  const counts = await countsFor(env, row.id);
+  const rel = await env.DB
+    .prepare('SELECT 1 AS yes FROM follows WHERE follower_id = ? AND followee_id = ?')
+    .bind(viewer.id, row.id)
+    .first();
+  return json({
+    user: {
+      username: row.username,
+      name: row.name,
+      bio: row.bio || '',
+      website: row.website || '',
+      hasAvatar: Boolean(row.has_avatar),
+      posts: 0,
+      followers: counts.followers,
+      following: counts.following,
+      isMe: row.id === viewer.id,
+      isFollowing: Boolean(rel),
+    },
+  });
+}
+
+function shapePerson(row, viewerId) {
+  return {
+    username: row.username,
+    name: row.name,
+    hasAvatar: Boolean(row.has_avatar),
+    isFollowing: Boolean(row.is_following),
+    isMe: row.id === viewerId,
+  };
+}
+
+async function listFollows(request, env, username, kind) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const target = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+  if (!target) return json({ error: 'Account not found.' }, 404);
+
+  const joinOn = kind === 'followers' ? 'f.follower_id' : 'f.followee_id';
+  const whereOn = kind === 'followers' ? 'f.followee_id' : 'f.follower_id';
+  const rows = await env.DB
+    .prepare(
+      'SELECT u.id AS id, u.username AS username, u.name AS name, (u.avatar IS NOT NULL) AS has_avatar, ' +
+        'EXISTS(SELECT 1 FROM follows x WHERE x.follower_id = ? AND x.followee_id = u.id) AS is_following ' +
+        `FROM follows f JOIN users u ON u.id = ${joinOn} WHERE ${whereOn} = ? ORDER BY f.created_at DESC, u.id DESC LIMIT 100`
+    )
+    .bind(viewer.id, target.id)
+    .all();
+  return json({ users: ((rows && rows.results) || []).map((r) => shapePerson(r, viewer.id)) });
+}
+
+async function setFollow(request, env, on) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const body = await readBody(request);
+  const u = checkUsername(body && body.username);
+  if (!u.ok) return json({ error: 'Account not found.' }, 404);
+  const target = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(u.username).first();
+  if (!target) return json({ error: 'Account not found.' }, 404);
+  if (target.id === viewer.id) return json({ error: 'You cannot follow yourself.' }, 400);
+
+  if (on) {
+    await env.DB
+      .prepare('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)')
+      .bind(viewer.id, target.id, now())
+      .run();
+  } else {
+    await env.DB.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').bind(viewer.id, target.id).run();
+  }
+  const counts = await countsFor(env, target.id);
+  return json({ ok: true, isFollowing: on, followers: counts.followers });
+}
+
+async function searchPeople(url, request, env) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const q = (url.searchParams.get('q') || '').trim().replace(/^@/, '').toLowerCase().slice(0, 30);
+  if (!q) return json({ users: [] });
+  const esc = q.replace(/[\\%_]/g, '\\$&');
+  const rows = await env.DB
+    .prepare(
+      'SELECT id, username, name, (avatar IS NOT NULL) AS has_avatar, ' +
+        'EXISTS(SELECT 1 FROM follows x WHERE x.follower_id = ? AND x.followee_id = users.id) AS is_following ' +
+        "FROM users WHERE username IS NOT NULL AND (username LIKE ? ESCAPE '\\' OR LOWER(name) LIKE ? ESCAPE '\\') " +
+        'ORDER BY (username = ?) DESC, username LIMIT 20'
+    )
+    .bind(viewer.id, `${esc}%`, `%${esc}%`, q)
+    .all();
+  return json({ users: ((rows && rows.results) || []).map((r) => shapePerson(r, viewer.id)) });
+}
+
+async function deleteAccount(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+  const body = await readBody(request);
+  const password = body && typeof body.password === 'string' ? body.password : '';
+  if (!password || password.length > 128) return json({ error: 'Enter your password.' }, 400);
+
+  const t = now();
+  const key = `del:${user.id}`;
+  const fails = await env.DB
+    .prepare('SELECT COUNT(*) AS n FROM login_fails WHERE identifier = ? AND created_at > ?')
+    .bind(key, t - LOGIN_FAIL_WINDOW)
+    .first();
+  if (fails && fails.n >= 5) return json({ error: 'Too many tries. Wait a few minutes.' }, 429);
+
+  const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first();
+  const good = row && (await verifyPassword(password, row.password_hash));
+  if (!good) {
+    await env.DB.prepare('INSERT INTO login_fails (identifier, created_at) VALUES (?, ?)').bind(key, t).run();
+    return json({ error: 'Wrong password.' }, 401);
+  }
+
+  await env.DB.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').bind(user.id, user.id).run();
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  await env.DB.prepare('DELETE FROM otps WHERE email = ?').bind(user.email).run();
+  await env.DB.prepare('DELETE FROM tickets WHERE email = ?').bind(user.email).run();
+  await env.DB.prepare('DELETE FROM login_fails WHERE identifier = ?').bind(key).run();
+  await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
+  return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
+}
+
 async function logout(request, env) {
   const token = getCookie(request, COOKIE);
   if (token && /^[0-9a-f]{64}$/.test(token)) {
@@ -609,10 +853,28 @@ export default {
       if (route === 'POST /api/auth/change-password') return await changePassword(request, env);
       if (route === 'POST /api/logout-all') return await logoutAll(request, env);
       if (route === 'POST /api/logout') return await logout(request, env);
+      if (route === 'POST /api/avatar') return await setAvatar(request, env);
+      if (route === 'POST /api/avatar/remove') return await removeAvatar(request, env);
+      if (route === 'POST /api/follow') return await setFollow(request, env, true);
+      if (route === 'POST /api/unfollow') return await setFollow(request, env, false);
+      if (route === 'GET /api/search') return await searchPeople(url, request, env);
+      if (route === 'POST /api/account/delete') return await deleteAccount(request, env);
       if (route === 'GET /api/me') {
         const user = await currentUser(request, env);
         if (!user) return json({ error: 'Not signed in.' }, 401);
-        return json({ user });
+        const counts = await countsFor(env, user.id);
+        return json({ user: { ...shapeUser(user), posts: 0, ...counts } });
+      }
+
+      let m;
+      if (request.method === 'GET' && (m = /^\/api\/avatar\/([a-z][a-z0-9_]{2,23})$/.exec(path))) {
+        return await getAvatar(request, env, m[1]);
+      }
+      if (request.method === 'GET' && (m = /^\/api\/users\/([a-z][a-z0-9_]{2,23})$/.exec(path))) {
+        return await getProfile(request, env, m[1]);
+      }
+      if (request.method === 'GET' && (m = /^\/api\/users\/([a-z][a-z0-9_]{2,23})\/(followers|following)$/.exec(path))) {
+        return await listFollows(request, env, m[1], m[2]);
       }
       return json({ error: 'Not found.' }, 404);
     } catch (err) {

@@ -1,5 +1,5 @@
--- Full schema for a fresh database (Phase 1 + Phase 2).
--- If you already ran the Phase 1 schema, run migration.sql instead.
+-- Full schema for a fresh database.
+-- Existing database: run migration.sql (if not done) and then migration2.sql.
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -8,6 +8,9 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT,
   password_hash TEXT,
   bio TEXT,
+  website TEXT,
+  avatar TEXT,
+  username_changed_at INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username);
@@ -44,3 +47,11 @@ CREATE TABLE IF NOT EXISTS login_fails (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_login_fails ON login_fails (identifier, created_at);
+
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id INTEGER NOT NULL,
+  followee_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (follower_id, followee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows (followee_id, created_at);
