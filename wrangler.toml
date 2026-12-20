@@ -9,7 +9,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "zeviora-db"
-database_id = "PASTE_YOUR_D1_DATABASE_ID_HERE"
+database_id = "7d7e5a0e-ebac-4ac6-833b-6f75fb647987"
 
 [vars]
 MAIL_FROM = "www.zeviora@gmail.com"
