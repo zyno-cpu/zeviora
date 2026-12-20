@@ -3,185 +3,435 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0C0C10">
+<meta name="theme-color" content="#09090C">
 <title>Zeviora</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-  :root { --bg:#0C0C10; --card:#15151B; --line:#2A2A33; --text:#FFFFFF; --muted:#A6A6B5; --accent:#FF5A36; --ok:#4ADE9A; --err:#FF8A73; }
+  :root {
+    --bg: #09090C; --panel: #111116; --raised: #17171D; --line: #24242C; --line2: #34343F;
+    --text: #F4F4F6; --muted: #9A9AA8; --accent: #FF5A36; --accent-ink: #160D0A;
+    --ok: #4ADE9A; --err: #FF8A73;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-  main { width: 100%; max-width: 400px; }
-  .brand { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 28px; }
-  .brand svg { width: 84px; height: 84px; }
-  .brand .name { font-size: 40px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 28px 24px; }
-  h1 { font-size: 22px; margin: 0 0 6px; }
-  p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; font-size: 15px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
-  label:first-of-type { margin-top: 0; }
-  input, textarea { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg);
-    color: var(--text); font-size: 17px; padding: 0 14px; outline: none; font-family: inherit; }
-  textarea { height: 96px; padding: 12px 14px; resize: none; line-height: 1.4; }
-  input:focus, textarea:focus { border-color: var(--accent); }
-  input.code { letter-spacing: 10px; text-align: center; font-size: 24px; font-weight: 700; }
-  input[type=checkbox] { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); flex: none; }
-  label.check { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; color: var(--muted); }
-  button { width: 100%; height: 50px; border-radius: 14px; border: 0; background: var(--accent); color: #0C0C10;
-    font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 16px; font-family: inherit; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 10px; font-weight: 600; }
-  button.link { background: transparent; color: var(--muted); height: 40px; margin-top: 8px; font-weight: 500; font-size: 14px; }
-  .msg { min-height: 20px; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { min-height: 100vh; }
+  [hidden] { display: none !important; }
+  button, input, textarea { font-family: inherit; }
+  svg { display: block; }
+  h1, h2, p { margin: 0; }
+
+  /* ---------- auth layout ---------- */
+  .auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 110px; padding: 32px 20px; }
+  .hero { display: none; max-width: 440px; }
+  .hero .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+  .hero .brand svg { width: 46px; height: 46px; }
+  .hero .brand span { font-size: 30px; font-weight: 700; letter-spacing: -1px; }
+  .hero h2 { font-size: 34px; line-height: 1.15; letter-spacing: -1px; font-weight: 700; margin-bottom: 14px; }
+  .hero .lead { color: var(--muted); font-size: 16px; line-height: 1.6; margin-bottom: 34px; }
+  .points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; }
+  .points li { display: flex; gap: 14px; align-items: flex-start; }
+  .points .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center; flex: none; color: var(--accent); }
+  .points b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  .points span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  @media (min-width: 960px) { .hero { display: block; } }
+
+  .panel { width: 100%; max-width: 380px; }
+  .mbrand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 26px; }
+  .mbrand svg { width: 36px; height: 36px; }
+  .mbrand span { font-size: 26px; font-weight: 700; letter-spacing: -1px; }
+  @media (min-width: 960px) { .mbrand { display: none; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 26px; }
+  .card.alt { margin-top: 12px; padding: 18px 26px; text-align: center; color: var(--muted); font-size: 14px; }
+  .card h1 { font-size: 20px; font-weight: 650; letter-spacing: -.3px; margin-bottom: 6px; }
+  .sub { color: var(--muted); font-size: 14px; line-height: 1.55; margin-bottom: 20px; }
+  .strong { color: var(--text); font-weight: 600; word-break: break-all; }
+
+  /* ---------- form controls ---------- */
+  .field { position: relative; margin-bottom: 10px; }
+  .field input, .field textarea { width: 100%; height: 54px; border-radius: 10px; border: 1px solid var(--line2);
+    background: var(--bg); color: var(--text); font-size: 15px; padding: 20px 14px 6px; outline: none; }
+  .field textarea { height: 110px; padding-top: 26px; resize: none; line-height: 1.45; }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .field label { position: absolute; left: 15px; top: 27px; transform: translateY(-50%); font-size: 15px; color: var(--muted);
+    pointer-events: none; transition: top .12s, font-size .12s; }
+  .field.area label { top: 27px; }
+  .field input:focus + label, .field input:not(:placeholder-shown) + label,
+  .field textarea:focus + label, .field textarea:not(:placeholder-shown) + label,
+  .field.static label { top: 14px; font-size: 11px; letter-spacing: .2px; }
+  .field.pw input { padding-right: 66px; }
+  .field .toggle { position: absolute; right: 6px; top: 6px; height: 42px; padding: 0 12px; background: none; border: 0;
+    color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 8px; }
+  .field .toggle:hover { background: var(--raised); }
+  input[type=date] { color-scheme: dark; }
+  input.code { letter-spacing: 12px; text-align: center; font-size: 24px; font-weight: 700; padding: 0 14px 0 26px; height: 58px; }
+
+  .btn { width: 100%; height: 46px; border-radius: 10px; border: 1px solid transparent; background: var(--accent);
+    color: var(--accent-ink); font-size: 15px; font-weight: 650; cursor: pointer; margin-top: 8px; }
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.secondary { background: transparent; color: var(--text); border-color: var(--line2); }
+  .btn.secondary:hover:not(:disabled) { background: var(--raised); filter: none; }
+  .btn.danger { background: transparent; color: var(--err); border-color: var(--line2); }
+  .btn.text { background: transparent; color: var(--muted); border: 0; height: 40px; font-weight: 500; font-size: 14px; margin-top: 4px; }
+  .btn.text:hover { color: var(--text); }
+  .btn.inline { width: auto; display: inline-block; height: auto; padding: 0; margin: 0 0 0 4px; color: var(--accent); font-size: 14px; font-weight: 650; background: none; border: 0; }
+
+  .check { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }
+
+  .msg { min-height: 20px; margin-top: 12px; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
   .msg.err { color: var(--err); }
-  .hint { min-height: 18px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .msg.ok { color: var(--ok); }
+  .hint { min-height: 18px; margin: -2px 0 8px 2px; font-size: 12.5px; color: var(--muted); }
   .hint.ok { color: var(--ok); }
   .hint.err { color: var(--err); }
-  .or { display: flex; align-items: center; gap: 12px; margin: 18px 0 8px; color: var(--muted); font-size: 13px; }
+  .help { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 0 0 4px 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  .chip { background: var(--raised); border: 1px solid var(--line2); color: var(--text); border-radius: 999px; padding: 6px 12px;
+    font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .or { display: flex; align-items: center; gap: 14px; margin: 18px 0 6px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 1px; }
   .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-  [hidden] { display: none !important; }
-  .strong { color: var(--text); font-weight: 600; word-break: break-all; }
-  .avatar { width: 76px; height: 76px; border-radius: 50%; background: var(--accent); color: #0C0C10; display: flex;
-    align-items: center; justify-content: center; font-size: 32px; font-weight: 700; margin: 0 auto 12px; }
-  .center { text-align: center; }
-  .handle { color: var(--muted); font-size: 16px; margin: 0 0 12px; }
-  .bio { color: var(--text); white-space: pre-wrap; word-break: break-word; margin: 0 0 18px; }
+
+  /* ---------- app layout ---------- */
+  .app { min-height: 100vh; }
+  .bar { position: sticky; top: 0; z-index: 5; background: rgba(9,9,12,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .bar-in { max-width: 720px; margin: 0 auto; height: 60px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; }
+  .bar .brand { display: flex; align-items: center; gap: 9px; }
+  .bar .brand svg { width: 30px; height: 30px; }
+  .bar .brand span { font-size: 20px; font-weight: 700; letter-spacing: -.8px; }
+  .bar-actions { display: flex; align-items: center; gap: 6px; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 10px; background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; }
+  .icon-btn:hover { background: var(--raised); color: var(--text); }
+  .mini-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700;
+    font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .page { max-width: 720px; margin: 0 auto; padding: 28px 16px 60px; }
+  .profile { display: flex; gap: 22px; align-items: center; margin-bottom: 20px; }
+  .avatar { width: 88px; height: 88px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: flex;
+    align-items: center; justify-content: center; font-size: 36px; font-weight: 700; flex: none; }
+  .profile h1 { font-size: 22px; font-weight: 650; letter-spacing: -.4px; }
+  .handle { color: var(--muted); font-size: 15px; margin-top: 2px; }
+  .bio { margin-top: 10px; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .row { display: flex; gap: 10px; }
+  .row .btn { margin-top: 0; }
+  .section-title { font-size: 12px; font-weight: 650; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin: 34px 0 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 14px; }
+  .tile .ic { color: var(--muted); margin-bottom: 14px; }
+  .tile b { display: block; font-size: 14.5px; font-weight: 600; }
+  .tile span { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+  .block { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin-bottom: 14px; }
+  .block h2 { font-size: 16px; font-weight: 650; margin-bottom: 4px; }
+  .block .sub { margin-bottom: 16px; }
+  .kv { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; padding: 4px 0; }
+  .kv span:first-child { color: var(--muted); }
+  .back { background: none; border: 0; color: var(--muted); font-size: 14px; cursor: pointer; padding: 0; margin-bottom: 18px;
+    display: inline-flex; align-items: center; gap: 6px; }
+  .back:hover { color: var(--text); }
+  @media (max-width: 520px) {
+    .profile { flex-direction: column; align-items: flex-start; }
+    .tiles { grid-template-columns: 1fr; }
+    .tile { display: flex; align-items: center; gap: 14px; padding: 14px; }
+    .tile .ic { margin: 0; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <div class="brand">
-    <svg viewBox="0 0 120 120" role="img" aria-label="Zeviora">
-      <rect x="8" y="8" width="104" height="92" rx="30" fill="#FF5A36"/>
-      <path d="M26 92 L18 114 L52 97 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="4" stroke-linejoin="round"/>
-      <path d="M40 38 H80 L40 70 H80" fill="none" stroke="#0C0C10" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-    <div class="name">zeviora</div>
+
+<div id="v-loading" style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#9A9AA8;font-size:14px">Loading...</div>
+
+<!-- ================= AUTH ================= -->
+<div class="auth" id="auth" hidden>
+  <aside class="hero">
+    <div class="brand">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="8" y="8" width="104" height="92" rx="30" fill="#FF5A36"/>
+        <path d="M26 92 L18 114 L52 97 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M40 38 H80 L40 70 H80" fill="none" stroke="#0C0C10" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>zeviora</span>
+    </div>
+    <h2>Chat, follow and connect in one place.</h2>
+    <p class="lead">Message friends and groups, follow people you like and keep every conversation in a single account.</p>
+    <ul class="points">
+      <li>
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg></div>
+        <div><b>Private messages</b><span>Talk one-to-one or in groups.</span></div>
+      </li>
+      <li>
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 11.5a3 3 0 1 0 0-6"/><path d="M18.5 14.2A6 6 0 0 1 21.5 20"/></svg></div>
+        <div><b>People you follow</b><span>Build your profile and be found by your @username.</span></div>
+      </li>
+      <li>
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6L12 3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg></div>
+        <div><b>Security first</b><span>Email-verified accounts and protected passwords.</span></div>
+      </li>
+    </ul>
+  </aside>
+
+  <div class="panel">
+    <div class="mbrand">
+      <svg viewBox="0 0 120 120" role="img" aria-label="Zeviora">
+        <rect x="8" y="8" width="104" height="92" rx="30" fill="#FF5A36"/>
+        <path d="M26 92 L18 114 L52 97 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M40 38 H80 L40 70 H80" fill="none" stroke="#0C0C10" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>zeviora</span>
+    </div>
+
+    <!-- Log in -->
+    <section id="v-login" hidden>
+      <div class="card">
+        <h1>Log in</h1>
+        <p class="sub">Welcome back. Use your email or username.</p>
+        <form id="f-login" novalidate>
+          <div class="field">
+            <input id="l-id" type="text" placeholder=" " autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+            <label for="l-id">Email or username</label>
+          </div>
+          <div class="field pw">
+            <input id="l-pw" type="password" placeholder=" " autocomplete="current-password">
+            <label for="l-pw">Password</label>
+            <button type="button" class="toggle" data-toggle="l-pw" aria-label="Show password">Show</button>
+          </div>
+          <label class="check"><input type="checkbox" id="l-remember" checked> Keep me logged in</label>
+          <button type="submit" class="btn" id="b-login">Log in</button>
+        </form>
+        <div class="msg" id="m-login" role="status"></div>
+        <button type="button" class="btn text" id="b-forgot">Forgot password?</button>
+      </div>
+      <div class="card alt">New to Zeviora? <button type="button" class="btn inline" id="b-signup">Create an account</button></div>
+    </section>
+
+    <!-- Email (sign up and reset) -->
+    <section id="v-email" hidden>
+      <div class="card">
+        <h1 id="email-title">Create your account</h1>
+        <p class="sub" id="email-desc">Enter your email. We will send a 6-digit code to confirm it.</p>
+        <form id="f-email" novalidate>
+          <div class="field">
+            <input id="email" type="email" placeholder=" " inputmode="email" autocomplete="email" autocapitalize="none">
+            <label for="email">Email</label>
+          </div>
+          <button type="submit" class="btn" id="b-send">Send code</button>
+        </form>
+        <div class="msg" id="m-email" role="status"></div>
+      </div>
+      <div class="card alt">Have an account? <button type="button" class="btn inline" id="b-email-back">Log in</button></div>
+    </section>
+
+    <!-- Code -->
+    <section id="v-code" hidden>
+      <div class="card">
+        <h1>Enter your code</h1>
+        <p class="sub">We sent a 6-digit code to <span class="strong" id="sent-to"></span>.</p>
+        <form id="f-code" novalidate>
+          <div class="field">
+            <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="6-digit code">
+          </div>
+          <button type="submit" class="btn" id="b-verify">Verify</button>
+        </form>
+        <button type="button" class="btn secondary" id="b-resend" disabled>Resend code</button>
+        <button type="button" class="btn text" id="b-code-back">Use a different email</button>
+        <div class="msg" id="m-code" role="status"></div>
+      </div>
+    </section>
+
+    <!-- Profile (sign up, last step) -->
+    <section id="v-profile" hidden>
+      <div class="card">
+        <h1>Set up your profile</h1>
+        <p class="sub">Your email is verified. Choose how people will find you.</p>
+        <form id="f-profile" novalidate>
+          <div class="field">
+            <input id="p-name" type="text" placeholder=" " autocomplete="name" maxlength="50">
+            <label for="p-name">Full name</label>
+          </div>
+          <div class="field">
+            <input id="p-user" type="text" placeholder=" " autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="25">
+            <label for="p-user">Username</label>
+          </div>
+          <div class="hint" id="h-user"></div>
+          <div class="chips" id="chips" hidden></div>
+          <div class="field pw">
+            <input id="p-pw" type="password" placeholder=" " autocomplete="new-password">
+            <label for="p-pw">Password</label>
+            <button type="button" class="toggle" data-toggle="p-pw" aria-label="Show password">Show</button>
+          </div>
+          <div class="help">At least 8 characters.</div>
+          <div class="field static" style="margin-top:12px">
+            <input id="p-birth" type="date" placeholder=" ">
+            <label for="p-birth">Birthday</label>
+          </div>
+          <div class="help">Zeviora is for people 13 and older. Your birthday is only used to check your age. It is not saved or shown.</div>
+          <button type="submit" class="btn" id="b-profile">Create account</button>
+        </form>
+        <div class="msg" id="m-profile" role="status"></div>
+      </div>
+    </section>
+
+    <!-- New password (reset) -->
+    <section id="v-newpass" hidden>
+      <div class="card">
+        <h1>Choose a new password</h1>
+        <p class="sub">Your email is verified. Pick a new password for your account.</p>
+        <form id="f-newpass" novalidate>
+          <div class="field pw">
+            <input id="n-pw" type="password" placeholder=" " autocomplete="new-password">
+            <label for="n-pw">New password</label>
+            <button type="button" class="toggle" data-toggle="n-pw" aria-label="Show password">Show</button>
+          </div>
+          <div class="help">At least 8 characters.</div>
+          <button type="submit" class="btn" id="b-newpass">Save password</button>
+        </form>
+        <div class="msg" id="m-newpass" role="status"></div>
+      </div>
+    </section>
   </div>
+</div>
 
-  <section class="card" id="v-loading">
-    <p style="margin:0">Loading...</p>
-  </section>
-
-  <!-- Log in -->
-  <section class="card" id="v-login" hidden>
-    <h1>Log in</h1>
-    <p>Use your email or username.</p>
-    <form id="f-login" novalidate>
-      <label for="l-id">Email or username</label>
-      <input id="l-id" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
-      <label for="l-pw">Password</label>
-      <input id="l-pw" type="password" autocomplete="current-password" data-pw>
-      <label class="check"><input type="checkbox" data-showpw> Show password</label>
-      <button type="submit" id="b-login">Log in</button>
-    </form>
-    <div class="msg" id="m-login" role="status"></div>
-    <button type="button" class="link" id="b-forgot">Forgot password?</button>
-    <div class="or"><span>or</span></div>
-    <button type="button" class="ghost" id="b-signup">Create new account</button>
-  </section>
-
-  <!-- Email (sign up and reset) -->
-  <section class="card" id="v-email" hidden>
-    <h1 id="email-title">Create your account</h1>
-    <p id="email-desc">Enter your email. We will send a 6-digit code to confirm it.</p>
-    <form id="f-email" novalidate>
-      <label for="email">Email</label>
-      <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" placeholder="you@example.com">
-      <button type="submit" id="b-send">Send code</button>
-    </form>
-    <div class="msg" id="m-email" role="status"></div>
-    <button type="button" class="link" id="b-email-back">Back to log in</button>
-  </section>
-
-  <!-- Code -->
-  <section class="card" id="v-code" hidden>
-    <h1>Enter your code</h1>
-    <p>We sent a 6-digit code to <span class="strong" id="sent-to"></span>.</p>
-    <form id="f-code" novalidate>
-      <label for="code">6-digit code</label>
-      <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
-      <button type="submit" id="b-verify">Verify</button>
-    </form>
-    <button type="button" class="ghost" id="b-resend" disabled>Resend code</button>
-    <button type="button" class="link" id="b-code-back">Use a different email</button>
-    <div class="msg" id="m-code" role="status"></div>
-  </section>
-
-  <!-- Profile (sign up, last step) -->
-  <section class="card" id="v-profile" hidden>
-    <h1>Set up your profile</h1>
-    <p>Your email is verified. Choose how people will find you.</p>
-    <form id="f-profile" novalidate>
-      <label for="p-name">Name</label>
-      <input id="p-name" type="text" autocomplete="name" maxlength="50">
-      <label for="p-user">Username</label>
-      <input id="p-user" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="25" placeholder="@username">
-      <div class="hint" id="h-user"></div>
-      <label for="p-pw">Password</label>
-      <input id="p-pw" type="password" autocomplete="new-password" data-pw placeholder="At least 8 characters">
-      <label class="check"><input type="checkbox" data-showpw> Show password</label>
-      <button type="submit" id="b-profile">Create account</button>
-    </form>
-    <div class="msg" id="m-profile" role="status"></div>
-  </section>
-
-  <!-- New password (reset) -->
-  <section class="card" id="v-newpass" hidden>
-    <h1>Choose a new password</h1>
-    <p>Your email is verified.</p>
-    <form id="f-newpass" novalidate>
-      <label for="n-pw">New password</label>
-      <input id="n-pw" type="password" autocomplete="new-password" data-pw placeholder="At least 8 characters">
-      <label class="check"><input type="checkbox" data-showpw> Show password</label>
-      <button type="submit" id="b-newpass">Save password</button>
-    </form>
-    <div class="msg" id="m-newpass" role="status"></div>
-  </section>
-
-  <!-- Home -->
-  <section class="card" id="v-home" hidden>
-    <div class="center">
-      <div class="avatar" id="h-avatar" aria-hidden="true"></div>
-      <h1 id="h-name"></h1>
-      <p class="handle" id="h-handle"></p>
-      <p class="bio" id="h-bio"></p>
+<!-- ================= APP ================= -->
+<div class="app" id="app" hidden>
+  <header class="bar">
+    <div class="bar-in">
+      <div class="brand">
+        <svg viewBox="0 0 120 120" role="img" aria-label="Zeviora">
+          <rect x="8" y="8" width="104" height="92" rx="30" fill="#FF5A36"/>
+          <path d="M26 92 L18 114 L52 97 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M40 38 H80 L40 70 H80" fill="none" stroke="#0C0C10" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>zeviora</span>
+      </div>
+      <div class="bar-actions">
+        <button type="button" class="icon-btn" id="b-open-settings" aria-label="Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="b-open-profile" aria-label="Your profile"><span class="mini-avatar" id="bar-avatar"></span></button>
+      </div>
     </div>
-    <form id="f-edit" novalidate hidden>
-      <label for="e-name">Name</label>
-      <input id="e-name" type="text" autocomplete="name" maxlength="50">
-      <label for="e-bio">Bio</label>
-      <textarea id="e-bio" maxlength="150" placeholder="Write something about you"></textarea>
-      <button type="submit" id="b-save">Save</button>
-      <button type="button" class="ghost" id="b-cancel">Cancel</button>
-    </form>
-    <div id="home-actions">
-      <button type="button" id="b-edit">Edit profile</button>
-      <button type="button" class="ghost" id="b-logout">Log out</button>
-      <p style="margin:18px 0 0; text-align:center; font-size:13px">Chats, feed and stories are coming next.</p>
-    </div>
-    <div class="msg" id="m-home" role="status"></div>
-  </section>
-</main>
+  </header>
+
+  <main class="page">
+    <!-- Profile / home -->
+    <section id="v-home" hidden>
+      <div class="profile">
+        <div class="avatar" id="h-avatar" aria-hidden="true"></div>
+        <div>
+          <h1 id="h-name"></h1>
+          <div class="handle" id="h-handle"></div>
+          <div class="bio" id="h-bio"></div>
+        </div>
+      </div>
+
+      <div id="home-actions" class="row">
+        <button type="button" class="btn secondary" id="b-edit">Edit profile</button>
+        <button type="button" class="btn secondary" id="b-to-settings">Settings</button>
+      </div>
+
+      <form id="f-edit" novalidate hidden>
+        <div class="field">
+          <input id="e-name" type="text" placeholder=" " autocomplete="name" maxlength="50">
+          <label for="e-name">Full name</label>
+        </div>
+        <div class="field area">
+          <textarea id="e-bio" placeholder=" " maxlength="150"></textarea>
+          <label for="e-bio">Bio</label>
+        </div>
+        <div class="row">
+          <button type="submit" class="btn" id="b-save">Save</button>
+          <button type="button" class="btn secondary" id="b-cancel">Cancel</button>
+        </div>
+      </form>
+      <div class="msg" id="m-home" role="status"></div>
+
+      <div class="section-title">Coming next</div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg></div>
+          <div><b>Chats</b><span>Messages and groups</span></div>
+        </div>
+        <div class="tile">
+          <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg></div>
+          <div><b>Feed</b><span>Posts from people you follow</span></div>
+        </div>
+        <div class="tile">
+          <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></div>
+          <div><b>Stories</b><span>Moments that last a day</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="v-settings" hidden>
+      <button type="button" class="back" id="b-back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back to profile</button>
+
+      <div class="block">
+        <h2>Account</h2>
+        <p class="sub">Your sign-in details.</p>
+        <div class="kv"><span>Email</span><span id="s-email"></span></div>
+        <div class="kv"><span>Username</span><span id="s-user"></span></div>
+      </div>
+
+      <div class="block">
+        <h2>Change password</h2>
+        <p class="sub">You stay logged in here. Other devices are logged out.</p>
+        <form id="f-change" novalidate>
+          <div class="field pw">
+            <input id="c-old" type="password" placeholder=" " autocomplete="current-password">
+            <label for="c-old">Current password</label>
+            <button type="button" class="toggle" data-toggle="c-old" aria-label="Show password">Show</button>
+          </div>
+          <div class="field pw">
+            <input id="c-new" type="password" placeholder=" " autocomplete="new-password">
+            <label for="c-new">New password</label>
+            <button type="button" class="toggle" data-toggle="c-new" aria-label="Show password">Show</button>
+          </div>
+          <div class="help">At least 8 characters.</div>
+          <button type="submit" class="btn" id="b-change">Update password</button>
+        </form>
+        <div class="msg" id="m-change" role="status"></div>
+      </div>
+
+      <div class="block">
+        <h2>Sessions</h2>
+        <p class="sub">Log out here, or sign out of every device where you are logged in.</p>
+        <button type="button" class="btn secondary" id="b-logout">Log out</button>
+        <button type="button" class="btn danger" id="b-logout-all">Log out of all devices</button>
+        <div class="msg" id="m-sessions" role="status"></div>
+      </div>
+    </section>
+  </main>
+</div>
 
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var views = ['v-loading', 'v-login', 'v-email', 'v-code', 'v-profile', 'v-newpass', 'v-home'];
+  var authViews = ['v-login', 'v-email', 'v-code', 'v-profile', 'v-newpass'];
+  var appViews = ['v-home', 'v-settings'];
   var state = { mode: 'signup', email: '', ticket: '' };
   var timer = null;
   var checkTimer = null;
   var me = null;
 
   function show(id) {
-    views.forEach(function (v) { $(v).hidden = (v !== id); });
+    var inAuth = authViews.indexOf(id) >= 0;
+    var inApp = appViews.indexOf(id) >= 0;
+    $('v-loading').hidden = true;
+    $('auth').hidden = !inAuth;
+    $('app').hidden = !inApp;
+    authViews.concat(appViews).forEach(function (v) { $(v).hidden = (v !== id); });
+    window.scrollTo(0, 0);
   }
 
   function say(id, text, kind) {
     var el = $(id);
+    var base = el.className.split(' ')[0];
     el.textContent = text || '';
-    el.className = (el.className.indexOf('hint') === 0 ? 'hint' : 'msg') + (kind ? ' ' + kind : '');
+    el.className = base + (kind ? ' ' + kind : '');
   }
 
   function api(path, method, body) {
@@ -199,13 +449,14 @@
 
   function busy(btnId, on) { $(btnId).disabled = on; }
 
-  // show / hide password checkboxes
-  Array.prototype.forEach.call(document.querySelectorAll('[data-showpw]'), function (cb) {
-    cb.addEventListener('change', function () {
-      var form = cb.closest('form');
-      Array.prototype.forEach.call(form.querySelectorAll('[data-pw]'), function (i) {
-        i.type = cb.checked ? 'text' : 'password';
-      });
+  // Show / Hide buttons inside password fields
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var input = $(btn.getAttribute('data-toggle'));
+      var showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      btn.textContent = showing ? 'Show' : 'Hide';
+      btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
     });
   });
 
@@ -217,7 +468,7 @@
     if (!id || !pw) { say('m-login', 'Enter your email or username and your password.', 'err'); return; }
     busy('b-login', true);
     say('m-login', 'Logging in...');
-    api('/api/auth/login', 'POST', { identifier: id, password: pw }).then(function (r) {
+    api('/api/auth/login', 'POST', { identifier: id, password: pw, remember: $('l-remember').checked }).then(function (r) {
       busy('b-login', false);
       if (!r.ok) { say('m-login', r.data.error || 'Could not log in.', 'err'); return; }
       $('l-pw').value = '';
@@ -315,32 +566,67 @@
   });
 
   // ----- profile (sign up) -----
+  function showChips(list) {
+    var box = $('chips');
+    box.textContent = '';
+    if (!list || !list.length) { box.hidden = true; return; }
+    list.forEach(function (name) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = '@' + name;
+      b.addEventListener('click', function () {
+        $('p-user').value = name;
+        checkUsername(name);
+      });
+      box.appendChild(b);
+    });
+    box.hidden = false;
+  }
+
+  function checkUsername(v) {
+    say('h-user', 'Checking...');
+    api('/api/username/check?u=' + encodeURIComponent(v), 'GET').then(function (r) {
+      if ($('p-user').value !== v) return;
+      if (r.data.available) { say('h-user', '@' + v + ' is available.', 'ok'); showChips(null); }
+      else { say('h-user', r.data.error || 'Not available.', 'err'); showChips(r.data.suggestions); }
+    }).catch(function () { say('h-user', ''); });
+  }
+
   $('p-user').addEventListener('input', function () {
     var v = $('p-user').value.replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
     $('p-user').value = v;
     clearTimeout(checkTimer);
+    showChips(null);
     if (!v) { say('h-user', ''); return; }
     say('h-user', 'Checking...');
-    checkTimer = setTimeout(function () {
-      api('/api/username/check?u=' + encodeURIComponent(v), 'GET').then(function (r) {
-        if ($('p-user').value !== v) return;
-        if (r.data.available) say('h-user', '@' + v + ' is available.', 'ok');
-        else say('h-user', r.data.error || 'Not available.', 'err');
-      }).catch(function () { say('h-user', ''); });
-    }, 400);
+    checkTimer = setTimeout(function () { checkUsername(v); }, 400);
   });
+
+  function todayISO(yearsBack) {
+    var d = new Date();
+    d.setFullYear(d.getFullYear() - yearsBack);
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+  $('p-birth').max = todayISO(0);
+  $('p-birth').min = todayISO(120);
 
   $('f-profile').addEventListener('submit', function (e) {
     e.preventDefault();
     var name = $('p-name').value.trim();
     var user = $('p-user').value.trim();
     var pw = $('p-pw').value;
+    var birth = $('p-birth').value;
     if (!name) { say('m-profile', 'Enter your name.', 'err'); return; }
     if (!user) { say('m-profile', 'Choose a username.', 'err'); return; }
     if (pw.length < 8) { say('m-profile', 'Password must be at least 8 characters.', 'err'); return; }
+    if (!birth) { say('m-profile', 'Enter your birthday.', 'err'); return; }
+    if (birth > todayISO(13)) { say('m-profile', 'You must be 13 or older to use Zeviora.', 'err'); return; }
     busy('b-profile', true);
     say('m-profile', 'Creating your account...');
-    api('/api/auth/signup', 'POST', { ticket: state.ticket, name: name, username: user, password: pw }).then(function (r) {
+    api('/api/auth/signup', 'POST', { ticket: state.ticket, name: name, username: user, password: pw, birthdate: birth }).then(function (r) {
       busy('b-profile', false);
       if (!r.ok) { say('m-profile', r.data.error || 'Could not create the account.', 'err'); return; }
       $('p-pw').value = '';
@@ -363,9 +649,11 @@
     }).catch(function () { busy('b-newpass', false); say('m-newpass', 'Network error. Try again.', 'err'); });
   });
 
-  // ----- home -----
+  // ----- profile page -----
   function renderHome() {
-    $('h-avatar').textContent = (me.name || me.username || '?').charAt(0).toUpperCase();
+    var initial = (me.name || me.username || '?').charAt(0).toUpperCase();
+    $('h-avatar').textContent = initial;
+    $('bar-avatar').textContent = initial;
     $('h-name').textContent = me.name || '';
     $('h-handle').textContent = '@' + me.username;
     $('h-bio').textContent = me.bio || '';
@@ -376,12 +664,15 @@
     show('v-home');
   }
 
+  $('b-open-profile').addEventListener('click', function () { if (me) renderHome(); });
+
   $('b-edit').addEventListener('click', function () {
     $('e-name').value = me.name || '';
     $('e-bio').value = me.bio || '';
     $('f-edit').hidden = false;
     $('home-actions').hidden = true;
     say('m-home', '');
+    $('e-name').focus();
   });
 
   $('b-cancel').addEventListener('click', function () {
@@ -400,17 +691,54 @@
       if (!r.ok) { say('m-home', r.data.error || 'Could not save.', 'err'); return; }
       me = r.data.user;
       renderHome();
-      say('m-home', 'Saved.', 'ok');
+      say('m-home', 'Profile saved.', 'ok');
     }).catch(function () { busy('b-save', false); say('m-home', 'Network error. Try again.', 'err'); });
   });
 
+  // ----- settings -----
+  function openSettings() {
+    $('s-email').textContent = me.email;
+    $('s-user').textContent = '@' + me.username;
+    say('m-change', '');
+    say('m-sessions', '');
+    $('c-old').value = '';
+    $('c-new').value = '';
+    show('v-settings');
+  }
+
+  $('b-open-settings').addEventListener('click', function () { if (me) openSettings(); });
+  $('b-to-settings').addEventListener('click', function () { openSettings(); });
+  $('b-back').addEventListener('click', function () { renderHome(); });
+
+  $('f-change').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var oldPw = $('c-old').value;
+    var newPw = $('c-new').value;
+    if (!oldPw) { say('m-change', 'Enter your current password.', 'err'); return; }
+    if (newPw.length < 8) { say('m-change', 'New password must be at least 8 characters.', 'err'); return; }
+    busy('b-change', true);
+    api('/api/auth/change-password', 'POST', { current: oldPw, next: newPw }).then(function (r) {
+      busy('b-change', false);
+      if (!r.ok) { say('m-change', r.data.error || 'Could not change the password.', 'err'); return; }
+      $('c-old').value = '';
+      $('c-new').value = '';
+      say('m-change', 'Password updated. Other devices were logged out.', 'ok');
+    }).catch(function () { busy('b-change', false); say('m-change', 'Network error. Try again.', 'err'); });
+  });
+
+  function afterLogout() {
+    me = null;
+    $('l-id').value = '';
+    say('m-login', '');
+    show('v-login');
+  }
+
   $('b-logout').addEventListener('click', function () {
-    api('/api/logout', 'POST', {}).then(function () {
-      me = null;
-      $('l-id').value = '';
-      say('m-login', '');
-      show('v-login');
-    });
+    api('/api/logout', 'POST', {}).then(afterLogout);
+  });
+
+  $('b-logout-all').addEventListener('click', function () {
+    api('/api/logout-all', 'POST', {}).then(afterLogout);
   });
 
   function loadMe() {

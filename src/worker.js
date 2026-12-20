@@ -3,14 +3,17 @@
 // Sign up:  request-otp (purpose signup) -> verify-otp -> signup
 // Log in:   login (email or @username + password)
 // Reset:    request-otp (purpose reset) -> verify-otp -> reset-password
-// Other:    GET /api/me, POST /api/profile, POST /api/logout, GET /api/username/check
+// Other:    GET /api/me, POST /api/profile, POST /api/logout, POST /api/logout-all,
+//           POST /api/auth/change-password, GET /api/username/check
 
 const OTP_TTL = 10 * 60; // code valid for 10 minutes
 const MAX_ATTEMPTS = 5; // wrong tries per code
 const RESEND_GAP = 60; // seconds between codes
 const HOURLY_LIMIT = 5; // codes per email per hour
 const TICKET_TTL = 15 * 60; // time to finish sign up / reset after the code
-const SESSION_TTL = 30 * 24 * 60 * 60; // 30 days
+const SESSION_TTL = 30 * 24 * 60 * 60; // 30 days ("keep me logged in")
+const SHORT_SESSION_TTL = 24 * 60 * 60; // 1 day (not kept)
+const MIN_AGE = 13;
 const LOGIN_FAIL_LIMIT = 8; // wrong passwords per identifier ...
 const LOGIN_FAIL_WINDOW = 15 * 60; // ... in this many seconds
 const PBKDF2_ITER = 100000; // highest value Cloudflare Workers allows
@@ -140,6 +143,22 @@ function checkPassword(value) {
   return null;
 }
 
+function checkBirthdate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Enter your birthday.';
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return 'Enter a valid birthday.';
+  }
+  const today = new Date();
+  if (dt > today) return 'Enter a valid birthday.';
+  let age = today.getUTCFullYear() - y;
+  if ((today.getUTCMonth() + 1) * 100 + today.getUTCDate() < m * 100 + d) age -= 1;
+  if (age > 120) return 'Enter a valid birthday.';
+  if (age < MIN_AGE) return `You must be ${MIN_AGE} or older to use Zeviora.`;
+  return null;
+}
+
 async function readBody(request) {
   const type = request.headers.get('content-type') || '';
   if (!type.includes('application/json')) return null;
@@ -161,7 +180,8 @@ function getCookie(request, name) {
 }
 
 function sessionCookie(token, maxAge) {
-  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+  const age = maxAge == null ? '' : `; Max-Age=${maxAge}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax${age}`;
 }
 
 function configured(env) {
@@ -205,15 +225,17 @@ async function sendOtpEmail(env, email, code, purpose) {
 
 // ---------- sessions ----------
 
-async function startSession(env, userId) {
+async function startSession(env, userId, remember = true) {
   const t = now();
   const token = randomHex(32);
   const tokenHash = await sha256(token);
+  const ttl = remember ? SESSION_TTL : SHORT_SESSION_TTL;
   await env.DB
     .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-    .bind(tokenHash, userId, t + SESSION_TTL, t)
+    .bind(tokenHash, userId, t + ttl, t)
     .run();
-  return { 'set-cookie': sessionCookie(token, SESSION_TTL) };
+  // Not remembered: a browser session cookie (no Max-Age) that also expires on the server after a day.
+  return { 'set-cookie': sessionCookie(token, remember ? SESSION_TTL : null) };
 }
 
 async function currentUser(request, env) {
@@ -341,11 +363,29 @@ async function verifyOtp(request, env) {
 
 // ---------- routes: account ----------
 
+async function suggestUsernames(env, base) {
+  const stem = base.slice(0, 20);
+  const digits = (n) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, '0');
+  const pool = new Set();
+  for (let i = 0; i < 9; i++) {
+    pool.add([`${stem}_${digits(2)}`, `${stem}${digits(3)}`, `${stem}_${digits(3)}`][i % 3]);
+  }
+  const list = [...pool].filter((c) => USERNAME_RE.test(c) && !RESERVED.has(c));
+  if (!list.length) return [];
+  const marks = list.map(() => '?').join(',');
+  const rows = await env.DB.prepare(`SELECT username FROM users WHERE username IN (${marks})`).bind(...list).all();
+  const used = new Set(((rows && rows.results) || []).map((r) => r.username));
+  return list.filter((c) => !used.has(c)).slice(0, 3);
+}
+
 async function usernameCheck(url, env) {
   const res = checkUsername(url.searchParams.get('u') || '');
   if (!res.ok) return json({ available: false, error: res.error });
   const row = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(res.username).first();
-  if (row) return json({ available: false, error: 'That username is taken.' });
+  if (row) {
+    const suggestions = await suggestUsernames(env, res.username);
+    return json({ available: false, error: 'That username is taken.', suggestions });
+  }
   return json({ available: true });
 }
 
@@ -359,6 +399,9 @@ async function signup(request, env) {
   if (!u.ok) return json({ error: u.error }, 400);
   const pwError = checkPassword(body.password);
   if (pwError) return json({ error: pwError }, 400);
+  // Birthday is only used to check the minimum age. It is not stored.
+  const ageError = checkBirthdate(body.birthdate);
+  if (ageError) return json({ error: ageError }, 400);
 
   const email = await ticketEmail(env, body.ticket, 'signup');
   if (!email) return json({ error: 'Your email check expired. Start again.' }, 400);
@@ -443,7 +486,7 @@ async function login(request, env) {
   }
 
   await env.DB.prepare('DELETE FROM login_fails WHERE identifier = ?').bind(identifier).run();
-  const headers = await startSession(env, user.id);
+  const headers = await startSession(env, user.id, body.remember !== false);
   return json({ ok: true }, 200, headers);
 }
 
@@ -489,6 +532,47 @@ async function updateProfile(request, env) {
   return json({ ok: true, user: { id: user.id, email: user.email, name, username: user.username, bio } });
 }
 
+async function changePassword(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+
+  const body = await readBody(request);
+  const current = body && typeof body.current === 'string' ? body.current : '';
+  if (!current || current.length > 128) return json({ error: 'Enter your current password.' }, 400);
+  const pwError = checkPassword(body.next);
+  if (pwError) return json({ error: pwError }, 400);
+
+  const t = now();
+  const key = `cp:${user.id}`;
+  const fails = await env.DB
+    .prepare('SELECT COUNT(*) AS n FROM login_fails WHERE identifier = ? AND created_at > ?')
+    .bind(key, t - LOGIN_FAIL_WINDOW)
+    .first();
+  if (fails && fails.n >= 5) return json({ error: 'Too many tries. Wait a few minutes.' }, 429);
+
+  const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first();
+  const good = row && (await verifyPassword(current, row.password_hash));
+  if (!good) {
+    await env.DB.prepare('INSERT INTO login_fails (identifier, created_at) VALUES (?, ?)').bind(key, t).run();
+    return json({ error: 'Current password is wrong.' }, 401);
+  }
+
+  const passwordHash = await hashPassword(body.next);
+  await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, user.id).run();
+  // Keep this device logged in, sign out every other device.
+  const mine = await sha256(getCookie(request, COOKIE));
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, mine).run();
+  await env.DB.prepare('DELETE FROM login_fails WHERE identifier = ?').bind(key).run();
+  return json({ ok: true });
+}
+
+async function logoutAll(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
+}
+
 async function logout(request, env) {
   const token = getCookie(request, COOKIE);
   if (token && /^[0-9a-f]{64}$/.test(token)) {
@@ -522,6 +606,8 @@ export default {
       if (route === 'POST /api/auth/reset-password') return await resetPassword(request, env);
       if (route === 'GET /api/username/check') return await usernameCheck(url, env);
       if (route === 'POST /api/profile') return await updateProfile(request, env);
+      if (route === 'POST /api/auth/change-password') return await changePassword(request, env);
+      if (route === 'POST /api/logout-all') return await logoutAll(request, env);
       if (route === 'POST /api/logout') return await logout(request, env);
       if (route === 'GET /api/me') {
         const user = await currentUser(request, env);
