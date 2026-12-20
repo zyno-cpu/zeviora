@@ -1,15 +1,32 @@
-// Zeviora - Phase 1: email OTP login
-// Routes: POST /api/auth/request-otp, POST /api/auth/verify-otp, GET /api/me, POST /api/logout
+// Zeviora - Phase 2: email OTP verification, usernames, passwords, profile
+//
+// Sign up:  request-otp (purpose signup) -> verify-otp -> signup
+// Log in:   login (email or @username + password)
+// Reset:    request-otp (purpose reset) -> verify-otp -> reset-password
+// Other:    GET /api/me, POST /api/profile, POST /api/logout, GET /api/username/check
 
 const OTP_TTL = 10 * 60; // code valid for 10 minutes
 const MAX_ATTEMPTS = 5; // wrong tries per code
 const RESEND_GAP = 60; // seconds between codes
 const HOURLY_LIMIT = 5; // codes per email per hour
+const TICKET_TTL = 15 * 60; // time to finish sign up / reset after the code
 const SESSION_TTL = 30 * 24 * 60 * 60; // 30 days
+const LOGIN_FAIL_LIMIT = 8; // wrong passwords per identifier ...
+const LOGIN_FAIL_WINDOW = 15 * 60; // ... in this many seconds
+const PBKDF2_ITER = 100000; // highest value Cloudflare Workers allows
 const COOKIE = 'zv_session';
+
+const USERNAME_RE = /^[a-z][a-z0-9_]{2,23}$/;
+const RESERVED = new Set([
+  'admin', 'administrator', 'support', 'help', 'zeviora', 'root', 'system', 'official',
+  'staff', 'mod', 'moderator', 'api', 'login', 'signup', 'settings', 'about', 'security',
+  'info', 'contact', 'null', 'undefined', 'me', 'home', 'explore', 'chat', 'chats',
+]);
 
 const enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
+
+// ---------- small helpers ----------
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -22,15 +39,32 @@ function json(data, status = 200, headers = {}) {
   });
 }
 
+function toHex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function fromHex(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', enc.encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return toHex(new Uint8Array(buf));
 }
 
 function randomHex(bytes) {
   const a = new Uint8Array(bytes);
   crypto.getRandomValues(a);
-  return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return toHex(a);
 }
 
 function randomCode() {
@@ -39,12 +73,71 @@ function randomCode() {
   return String(a[0] % 1000000).padStart(6, '0');
 }
 
+async function pbkdf2(password, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return new Uint8Array(bits);
+}
+
+async function hashPassword(password) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const bits = await pbkdf2(password, salt, PBKDF2_ITER);
+  return `pbkdf2$${PBKDF2_ITER}$${toHex(salt)}$${toHex(bits)}`;
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iterations = parseInt(parts[1], 10);
+  if (!iterations || iterations > 100000) return false;
+  const bits = await pbkdf2(password, fromHex(parts[2]), iterations);
+  return timingSafeEqual(toHex(bits), parts[3]);
+}
+
 function cleanEmail(value) {
   if (typeof value !== 'string') return null;
   const email = value.trim().toLowerCase();
   if (email.length > 254) return null;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   return email;
+}
+
+function cleanName(value) {
+  if (typeof value !== 'string') return null;
+  const name = value.replace(/\s+/g, ' ').trim();
+  if (name.length < 1 || name.length > 50) return null;
+  if (/[\u0000-\u001f\u007f<>]/.test(name)) return null;
+  return name;
+}
+
+function cleanBio(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return null;
+  const bio = value.replace(/\r/g, '').trim();
+  if (bio.length > 150) return null;
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/.test(bio)) return null;
+  return bio;
+}
+
+function checkUsername(value) {
+  if (typeof value !== 'string') return { ok: false, error: 'Enter a username.' };
+  const username = value.trim().replace(/^@/, '').toLowerCase();
+  if (!USERNAME_RE.test(username)) {
+    return {
+      ok: false,
+      error: 'Use 3-24 characters: letters, numbers and underscore. Start with a letter.',
+    };
+  }
+  if (RESERVED.has(username)) return { ok: false, error: 'That username is not available.' };
+  return { ok: true, username };
+}
+
+function checkPassword(value) {
+  if (typeof value !== 'string') return 'Enter a password.';
+  if (value.length < 8) return 'Password must be at least 8 characters.';
+  if (value.length > 128) return 'Password is too long.';
+  return null;
 }
 
 async function readBody(request) {
@@ -75,11 +168,17 @@ function configured(env) {
   return Boolean(env.DB && env.BREVO_API_KEY && env.OTP_SECRET && env.MAIL_FROM);
 }
 
-async function sendOtpEmail(env, email, code) {
+// ---------- email ----------
+
+async function sendOtpEmail(env, email, code, purpose) {
+  const line =
+    purpose === 'reset'
+      ? 'Use this code to reset your Zeviora password:'
+      : 'Use this code to finish creating your Zeviora account:';
   const html =
     '<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px">' +
     '<h2 style="margin:0 0 12px">Zeviora</h2>' +
-    '<p style="margin:0 0 16px">Your login code is:</p>' +
+    `<p style="margin:0 0 16px">${line}</p>` +
     `<p style="font-size:34px;font-weight:700;letter-spacing:8px;margin:0 0 16px">${code}</p>` +
     '<p style="color:#666;margin:0">This code expires in 10 minutes. If you did not ask for it, ignore this email.</p>' +
     '</div>';
@@ -104,13 +203,75 @@ async function sendOtpEmail(env, email, code) {
   }
 }
 
+// ---------- sessions ----------
+
+async function startSession(env, userId) {
+  const t = now();
+  const token = randomHex(32);
+  const tokenHash = await sha256(token);
+  await env.DB
+    .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .bind(tokenHash, userId, t + SESSION_TTL, t)
+    .run();
+  return { 'set-cookie': sessionCookie(token, SESSION_TTL) };
+}
+
+async function currentUser(request, env) {
+  const token = getCookie(request, COOKIE);
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const tokenHash = await sha256(token);
+  const user = await env.DB
+    .prepare(
+      'SELECT users.id AS id, users.email AS email, users.name AS name, users.username AS username, users.bio AS bio ' +
+        'FROM sessions JOIN users ON users.id = sessions.user_id ' +
+        'WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
+    )
+    .bind(tokenHash, now())
+    .first();
+  // An account that never finished sign up (no username) counts as signed out.
+  if (!user || !user.username) return null;
+  return user;
+}
+
+async function ticketEmail(env, ticket, purpose) {
+  if (typeof ticket !== 'string' || !/^[0-9a-f]{64}$/.test(ticket)) return null;
+  const tokenHash = await sha256(ticket);
+  const row = await env.DB
+    .prepare('SELECT email FROM tickets WHERE token_hash = ? AND purpose = ? AND expires_at > ?')
+    .bind(tokenHash, purpose, now())
+    .first();
+  return row ? row.email : null;
+}
+
+async function dropTicket(env, ticket) {
+  const tokenHash = await sha256(ticket);
+  await env.DB.prepare('DELETE FROM tickets WHERE token_hash = ?').bind(tokenHash).run();
+}
+
+// ---------- routes: one-time code ----------
+
 async function requestOtp(request, env) {
   const body = await readBody(request);
   const email = cleanEmail(body && body.email);
   if (!email) return json({ error: 'Enter a valid email address.' }, 400);
+  const purpose = body.purpose === 'reset' ? 'reset' : 'signup';
+
+  const user = await env.DB
+    .prepare('SELECT id, password_hash FROM users WHERE email = ?')
+    .bind(email)
+    .first();
+
+  if (purpose === 'signup' && user && user.password_hash) {
+    return json({ error: 'This email already has an account. Log in instead.' }, 409);
+  }
+  if (purpose === 'reset' && !(user && user.password_hash)) {
+    // Do not reveal whether the account exists. Pretend it worked, send nothing.
+    return json({ ok: true, resendIn: RESEND_GAP, expiresIn: OTP_TTL });
+  }
 
   const t = now();
   await env.DB.prepare('DELETE FROM otps WHERE created_at < ?').bind(t - 86400).run();
+  await env.DB.prepare('DELETE FROM tickets WHERE expires_at < ?').bind(t).run();
 
   const recent = await env.DB
     .prepare('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM otps WHERE email = ? AND created_at > ?')
@@ -126,14 +287,14 @@ async function requestOtp(request, env) {
   }
 
   const code = randomCode();
-  const hash = await sha256(`${env.OTP_SECRET}:${email}:${code}`);
+  const hash = await sha256(`${env.OTP_SECRET}:${purpose}:${email}:${code}`);
   const ins = await env.DB
     .prepare('INSERT INTO otps (email, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
     .bind(email, hash, t + OTP_TTL, t)
     .run();
   const otpId = ins.meta.last_row_id;
 
-  const sent = await sendOtpEmail(env, email, code);
+  const sent = await sendOtpEmail(env, email, code, purpose);
   if (!sent) {
     await env.DB.prepare('DELETE FROM otps WHERE id = ?').bind(otpId).run();
     return json({ error: 'Could not send the email. Try again shortly.' }, 502);
@@ -145,6 +306,7 @@ async function verifyOtp(request, env) {
   const body = await readBody(request);
   const email = cleanEmail(body && body.email);
   const code = body && typeof body.code === 'string' ? body.code.trim() : '';
+  const purpose = body && body.purpose === 'reset' ? 'reset' : 'signup';
   if (!email || !/^\d{6}$/.test(code)) {
     return json({ error: 'Enter the 6-digit code.' }, 400);
   }
@@ -161,38 +323,170 @@ async function verifyOtp(request, env) {
 
   await env.DB.prepare('UPDATE otps SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
 
-  const hash = await sha256(`${env.OTP_SECRET}:${email}:${code}`);
-  if (hash !== row.code_hash) return json({ error: 'Wrong code.' }, 400);
+  const hash = await sha256(`${env.OTP_SECRET}:${purpose}:${email}:${code}`);
+  if (!timingSafeEqual(hash, row.code_hash)) return json({ error: 'Wrong code.' }, 400);
 
   await env.DB.prepare('DELETE FROM otps WHERE email = ?').bind(email).run();
 
-  const ins = await env.DB
-    .prepare('INSERT OR IGNORE INTO users (email, created_at) VALUES (?, ?)')
-    .bind(email, t)
-    .run();
-  const isNew = ins.meta.changes > 0;
-  const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
-
-  const token = randomHex(32);
-  const tokenHash = await sha256(token);
+  // The ticket proves this email was verified. It is needed for the next step.
+  const ticket = randomHex(32);
+  const ticketHash = await sha256(ticket);
   await env.DB
-    .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-    .bind(tokenHash, user.id, t + SESSION_TTL, t)
+    .prepare('INSERT INTO tickets (token_hash, email, purpose, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(ticketHash, email, purpose, t + TICKET_TTL, t)
     .run();
 
-  return json({ ok: true, isNew }, 200, { 'set-cookie': sessionCookie(token, SESSION_TTL) });
+  return json({ ok: true, ticket });
 }
 
-async function currentUser(request, env) {
-  const token = getCookie(request, COOKIE);
-  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
-  const tokenHash = await sha256(token);
-  return env.DB
-    .prepare(
-      'SELECT users.id AS id, users.email AS email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
-    )
-    .bind(tokenHash, now())
+// ---------- routes: account ----------
+
+async function usernameCheck(url, env) {
+  const res = checkUsername(url.searchParams.get('u') || '');
+  if (!res.ok) return json({ available: false, error: res.error });
+  const row = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(res.username).first();
+  if (row) return json({ available: false, error: 'That username is taken.' });
+  return json({ available: true });
+}
+
+async function signup(request, env) {
+  const body = await readBody(request);
+  if (!body) return json({ error: 'Bad request.' }, 400);
+
+  const name = cleanName(body.name);
+  if (!name) return json({ error: 'Enter your name (up to 50 characters).' }, 400);
+  const u = checkUsername(body.username);
+  if (!u.ok) return json({ error: u.error }, 400);
+  const pwError = checkPassword(body.password);
+  if (pwError) return json({ error: pwError }, 400);
+
+  const email = await ticketEmail(env, body.ticket, 'signup');
+  if (!email) return json({ error: 'Your email check expired. Start again.' }, 400);
+
+  const existing = await env.DB
+    .prepare('SELECT id, password_hash FROM users WHERE email = ?')
+    .bind(email)
     .first();
+  if (existing && existing.password_hash) {
+    return json({ error: 'This email already has an account. Log in instead.' }, 409);
+  }
+
+  const taken = await env.DB
+    .prepare('SELECT id FROM users WHERE username = ? AND email <> ?')
+    .bind(u.username, email)
+    .first();
+  if (taken) return json({ error: 'That username is taken.' }, 409);
+
+  const passwordHash = await hashPassword(body.password);
+  const t = now();
+
+  try {
+    if (existing) {
+      await env.DB
+        .prepare('UPDATE users SET name = ?, username = ?, password_hash = ? WHERE id = ?')
+        .bind(name, u.username, passwordHash, existing.id)
+        .run();
+    } else {
+      await env.DB
+        .prepare('INSERT INTO users (email, name, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(email, name, u.username, passwordHash, t)
+        .run();
+    }
+  } catch (err) {
+    if (String(err && err.message).includes('UNIQUE')) {
+      return json({ error: 'That username is taken.' }, 409);
+    }
+    throw err;
+  }
+
+  const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  await dropTicket(env, body.ticket);
+  const headers = await startSession(env, user.id);
+  return json({ ok: true }, 200, headers);
+}
+
+async function login(request, env) {
+  const body = await readBody(request);
+  const identifier =
+    body && typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase().replace(/^@/, '') : '';
+  const password = body && typeof body.password === 'string' ? body.password : '';
+  if (!identifier || !password || identifier.length > 254 || password.length > 128) {
+    return json({ error: 'Enter your email or username and your password.' }, 400);
+  }
+
+  const t = now();
+  await env.DB.prepare('DELETE FROM login_fails WHERE created_at < ?').bind(t - 3600).run();
+
+  const fails = await env.DB
+    .prepare('SELECT COUNT(*) AS n FROM login_fails WHERE identifier = ? AND created_at > ?')
+    .bind(identifier, t - LOGIN_FAIL_WINDOW)
+    .first();
+  if (fails && fails.n >= LOGIN_FAIL_LIMIT) {
+    return json({ error: 'Too many tries. Wait a few minutes, or reset your password.' }, 429);
+  }
+
+  const user = identifier.includes('@')
+    ? await env.DB.prepare('SELECT id, password_hash, username FROM users WHERE email = ?').bind(identifier).first()
+    : await env.DB.prepare('SELECT id, password_hash, username FROM users WHERE username = ?').bind(identifier).first();
+
+  let ok = false;
+  if (user && user.password_hash && user.username) {
+    ok = await verifyPassword(password, user.password_hash);
+  } else {
+    // Same amount of work whether or not the account exists.
+    await pbkdf2(password, new Uint8Array(16), PBKDF2_ITER);
+  }
+
+  if (!ok) {
+    await env.DB.prepare('INSERT INTO login_fails (identifier, created_at) VALUES (?, ?)').bind(identifier, t).run();
+    return json({ error: 'Wrong username or password.' }, 401);
+  }
+
+  await env.DB.prepare('DELETE FROM login_fails WHERE identifier = ?').bind(identifier).run();
+  const headers = await startSession(env, user.id);
+  return json({ ok: true }, 200, headers);
+}
+
+async function resetPassword(request, env) {
+  const body = await readBody(request);
+  if (!body) return json({ error: 'Bad request.' }, 400);
+
+  const pwError = checkPassword(body.password);
+  if (pwError) return json({ error: pwError }, 400);
+
+  const email = await ticketEmail(env, body.ticket, 'reset');
+  if (!email) return json({ error: 'Your email check expired. Start again.' }, 400);
+
+  const user = await env.DB
+    .prepare('SELECT id, username FROM users WHERE email = ?')
+    .bind(email)
+    .first();
+  if (!user || !user.username) return json({ error: 'No account found for this email.' }, 400);
+
+  const passwordHash = await hashPassword(body.password);
+  await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, user.id).run();
+  // Sign out every other device.
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  await dropTicket(env, body.ticket);
+
+  const headers = await startSession(env, user.id);
+  return json({ ok: true }, 200, headers);
+}
+
+async function updateProfile(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'Not signed in.' }, 401);
+
+  const body = await readBody(request);
+  if (!body) return json({ error: 'Bad request.' }, 400);
+
+  const name = cleanName(body.name);
+  if (!name) return json({ error: 'Enter your name (up to 50 characters).' }, 400);
+  const bio = cleanBio(body.bio);
+  if (bio === null) return json({ error: 'Bio can be up to 150 characters.' }, 400);
+
+  await env.DB.prepare('UPDATE users SET name = ?, bio = ? WHERE id = ?').bind(name, bio, user.id).run();
+  return json({ ok: true, user: { id: user.id, email: user.email, name, username: user.username, bio } });
 }
 
 async function logout(request, env) {
@@ -203,6 +497,8 @@ async function logout(request, env) {
   }
   return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
 }
+
+// ---------- entry ----------
 
 export default {
   async fetch(request, env) {
@@ -221,6 +517,11 @@ export default {
       const route = `${request.method} ${path}`;
       if (route === 'POST /api/auth/request-otp') return await requestOtp(request, env);
       if (route === 'POST /api/auth/verify-otp') return await verifyOtp(request, env);
+      if (route === 'POST /api/auth/signup') return await signup(request, env);
+      if (route === 'POST /api/auth/login') return await login(request, env);
+      if (route === 'POST /api/auth/reset-password') return await resetPassword(request, env);
+      if (route === 'GET /api/username/check') return await usernameCheck(url, env);
+      if (route === 'POST /api/profile') return await updateProfile(request, env);
       if (route === 'POST /api/logout') return await logout(request, env);
       if (route === 'GET /api/me') {
         const user = await currentUser(request, env);
