@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0C0C10">
+<title>Zeviora</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  :root { --bg:#0C0C10; --card:#15151B; --line:#2A2A33; --text:#FFFFFF; --muted:#A6A6B5; --accent:#FF5A36; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  main { width: 100%; max-width: 400px; }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 28px; }
+  .brand svg { width: 84px; height: 84px; }
+  .brand .name { font-size: 40px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 28px 24px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; font-size: 15px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg);
+    color: var(--text); font-size: 17px; padding: 0 14px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  input.code { letter-spacing: 10px; text-align: center; font-size: 24px; font-weight: 700; }
+  button { width: 100%; height: 50px; border-radius: 14px; border: 0; background: var(--accent); color: #0C0C10;
+    font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 14px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); margin-top: 10px; font-weight: 600; }
+  .msg { min-height: 20px; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .msg.err { color: #FF8A73; }
+  [hidden] { display: none !important; }
+  .email-line { color: var(--text); font-weight: 600; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg viewBox="0 0 120 120" role="img" aria-label="Zeviora">
+      <rect x="8" y="8" width="104" height="92" rx="30" fill="#FF5A36"/>
+      <path d="M26 92 L18 114 L52 97 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M40 38 H80 L40 70 H80" fill="none" stroke="#0C0C10" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="name">zeviora</div>
+  </div>
+
+  <section class="card" id="v-loading">
+    <p style="margin:0">Loading...</p>
+  </section>
+
+  <section class="card" id="v-email" hidden>
+    <h1>Sign in</h1>
+    <p>Enter your email and we will send you a 6-digit code.</p>
+    <form id="f-email" novalidate>
+      <label for="email">Email</label>
+      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required>
+      <button type="submit" id="b-send">Send code</button>
+    </form>
+    <div class="msg" id="m-email" role="status"></div>
+  </section>
+
+  <section class="card" id="v-code" hidden>
+    <h1>Enter your code</h1>
+    <p>We sent a 6-digit code to <span class="email-line" id="sent-to"></span>.</p>
+    <form id="f-code" novalidate>
+      <label for="code">6-digit code</label>
+      <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
+      <button type="submit" id="b-verify">Verify</button>
+    </form>
+    <button type="button" class="ghost" id="b-resend" disabled>Resend code</button>
+    <button type="button" class="ghost" id="b-back">Use a different email</button>
+    <div class="msg" id="m-code" role="status"></div>
+  </section>
+
+  <section class="card" id="v-home" hidden>
+    <h1>You are signed in</h1>
+    <p class="email-line" id="me-email"></p>
+    <p>Phase 1 is done. Next we add your name and unique @username.</p>
+    <button type="button" class="ghost" id="b-logout">Sign out</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var views = ['v-loading', 'v-email', 'v-code', 'v-home'];
+  var currentEmail = '';
+  var timer = null;
+
+  function show(id) {
+    views.forEach(function (v) { $(v).hidden = (v !== id); });
+  }
+
+  function say(id, text, isErr) {
+    var el = $(id);
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : '');
+  }
+
+  function api(path, method, body) {
+    var opts = { method: method, headers: {}, credentials: 'same-origin' };
+    if (body) {
+      opts.headers['content-type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: res.ok, status: res.status, data: data };
+      });
+    });
+  }
+
+  function startCountdown(seconds) {
+    var btn = $('b-resend');
+    var left = seconds;
+    clearInterval(timer);
+    btn.disabled = true;
+    btn.textContent = 'Resend code (' + left + 's)';
+    timer = setInterval(function () {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(timer);
+        btn.disabled = false;
+        btn.textContent = 'Resend code';
+      } else {
+        btn.textContent = 'Resend code (' + left + 's)';
+      }
+    }, 1000);
+  }
+
+  function sendCode(fromResend) {
+    var mid = fromResend ? 'm-code' : 'm-email';
+    say(mid, 'Sending...');
+    $('b-send').disabled = true;
+    return api('/api/auth/request-otp', 'POST', { email: currentEmail }).then(function (r) {
+      $('b-send').disabled = false;
+      if (!r.ok) {
+        say(mid, r.data.error || 'Could not send the code.', true);
+        if (r.data.retryAfter && fromResend) startCountdown(r.data.retryAfter);
+        return;
+      }
+      say('m-email', '');
+      say('m-code', 'Code sent. Check your inbox and spam folder.');
+      $('sent-to').textContent = currentEmail;
+      $('code').value = '';
+      show('v-code');
+      $('code').focus();
+      startCountdown(r.data.resendIn || 60);
+    });
+  }
+
+  $('f-email').addEventListener('submit', function (e) {
+    e.preventDefault();
+    currentEmail = $('email').value.trim().toLowerCase();
+    if (!currentEmail) { say('m-email', 'Enter your email.', true); return; }
+    sendCode(false);
+  });
+
+  $('b-resend').addEventListener('click', function () { sendCode(true); });
+
+  $('b-back').addEventListener('click', function () {
+    clearInterval(timer);
+    say('m-code', '');
+    show('v-email');
+  });
+
+  $('f-code').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = $('code').value.trim();
+    if (!/^\d{6}$/.test(code)) { say('m-code', 'Enter the 6-digit code.', true); return; }
+    $('b-verify').disabled = true;
+    say('m-code', 'Checking...');
+    api('/api/auth/verify-otp', 'POST', { email: currentEmail, code: code }).then(function (r) {
+      $('b-verify').disabled = false;
+      if (!r.ok) { say('m-code', r.data.error || 'Wrong code.', true); return; }
+      loadMe();
+    });
+  });
+
+  $('b-logout').addEventListener('click', function () {
+    api('/api/logout', 'POST', {}).then(function () { show('v-email'); });
+  });
+
+  function loadMe() {
+    api('/api/me', 'GET').then(function (r) {
+      if (r.ok && r.data.user) {
+        $('me-email').textContent = r.data.user.email;
+        show('v-home');
+      } else {
+        show('v-email');
+      }
+    }).catch(function () { show('v-email'); });
+  }
+
+  loadMe();
+})();
+</script>
+</body>
+</html>
