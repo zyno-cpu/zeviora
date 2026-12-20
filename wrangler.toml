@@ -1,4 +1,4 @@
-name = "zeviora-web"
+name = "zeviora"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
 
@@ -10,7 +10,6 @@ binding = "ASSETS"
 binding = "DB"
 database_name = "zeviora-db"
 database_id = "7d7e5a0e-ebac-4ac6-833b-6f75fb647987"
-
 [vars]
 MAIL_FROM = "www.zeviora@gmail.com"
 MAIL_NAME = "Zeviora"
