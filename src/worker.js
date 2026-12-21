@@ -5,6 +5,8 @@
 // Reset:    request-otp (purpose reset) -> verify-otp -> reset-password
 // Social:   GET /api/users/<u>, /followers, /following, POST /api/follow, /api/unfollow,
 //           GET /api/search, POST /api/avatar, GET /api/avatar/<u>, POST /api/account/delete
+// Chat:     POST /api/chats/open, GET /api/chats, GET|POST /api/chats/<id>/messages,
+//           POST /api/chats/<id>/read, POST /api/chats/<id>/typing, GET /api/unread, GET /api/ws
 // Other:    GET /api/me, POST /api/profile, POST /api/logout, POST /api/logout-all,
 //           POST /api/auth/change-password, GET /api/username/check
 
@@ -18,6 +20,8 @@ const SHORT_SESSION_TTL = 24 * 60 * 60; // 1 day (not kept)
 const MIN_AGE = 13;
 const USERNAME_CHANGE_DAYS = 14;
 const MAX_AVATAR_B64 = 200000; // about 150 KB
+const MSG_MAX = 2000; // characters per message
+const MSG_PER_MIN = 40; // messages a user can send per minute
 const LOGIN_FAIL_LIMIT = 8; // wrong passwords per identifier ...
 const LOGIN_FAIL_WINDOW = 15 * 60; // ... in this many seconds
 const PBKDF2_ITER = 100000; // highest value Cloudflare Workers allows
@@ -809,12 +813,323 @@ async function deleteAccount(request, env) {
   }
 
   await env.DB.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').bind(user.id, user.id).run();
+  await env.DB
+    .prepare('DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE user_a = ?1 OR user_b = ?1)')
+    .bind(user.id)
+    .run();
+  await env.DB.prepare('DELETE FROM chats WHERE user_a = ?1 OR user_b = ?1').bind(user.id).run();
   await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
   await env.DB.prepare('DELETE FROM otps WHERE email = ?').bind(user.email).run();
   await env.DB.prepare('DELETE FROM tickets WHERE email = ?').bind(user.email).run();
   await env.DB.prepare('DELETE FROM login_fails WHERE identifier = ?').bind(key).run();
   await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
   return json({ ok: true }, 200, { 'set-cookie': sessionCookie('', 0) });
+}
+
+// ---------- chat ----------
+
+function cleanMessage(value) {
+  if (typeof value !== 'string') return null;
+  const text = value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .trim();
+  if (!text || text.length > MSG_MAX) return null;
+  return text;
+}
+
+// Tell a user's open browser tabs about something. Best effort: chat still works without it.
+async function push(env, ctx, userId, event) {
+  if (!env.HUB) return;
+  const job = (async () => {
+    try {
+      const stub = env.HUB.get(env.HUB.idFromName(String(userId)));
+      await stub.fetch('https://hub/push', { method: 'POST', body: JSON.stringify(event) });
+    } catch (err) {
+      console.error('push failed', err && err.message);
+    }
+  })();
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
+  else await job;
+}
+
+async function getChat(env, chatId, userId) {
+  const c = await env.DB.prepare('SELECT * FROM chats WHERE id = ?').bind(chatId).first();
+  if (!c || (c.user_a !== userId && c.user_b !== userId)) return null;
+  return c;
+}
+
+const peerOf = (c, uid) => (c.user_a === uid ? c.user_b : c.user_a);
+const readOf = (c, uid) => (c.user_a === uid ? c.a_read : c.b_read);
+const readCol = (c, uid) => (c.user_a === uid ? 'a_read' : 'b_read');
+
+function shapeMessage(row, chatId) {
+  return { id: row.id, chatId, senderId: row.sender_id, body: row.body, createdAt: row.created_at };
+}
+
+async function peerInfo(env, userId) {
+  const u = await env.DB
+    .prepare('SELECT username, name, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?')
+    .bind(userId)
+    .first();
+  if (!u) return { username: 'deleted', name: 'Deleted account', hasAvatar: false };
+  return { username: u.username, name: u.name, hasAvatar: Boolean(u.has_avatar) };
+}
+
+async function openChat(request, env) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const body = await readBody(request);
+  const u = checkUsername(body && body.username);
+  if (!u.ok) return json({ error: 'Account not found.' }, 404);
+  const target = await env.DB
+    .prepare('SELECT id, username, name, (avatar IS NOT NULL) AS has_avatar FROM users WHERE username = ?')
+    .bind(u.username)
+    .first();
+  if (!target) return json({ error: 'Account not found.' }, 404);
+  if (target.id === viewer.id) return json({ error: 'You cannot message yourself.' }, 400);
+
+  const a = Math.min(viewer.id, target.id);
+  const b = Math.max(viewer.id, target.id);
+  await env.DB
+    .prepare('INSERT OR IGNORE INTO chats (user_a, user_b, created_at) VALUES (?, ?, ?)')
+    .bind(a, b, now())
+    .run();
+  const chat = await env.DB.prepare('SELECT id FROM chats WHERE user_a = ? AND user_b = ?').bind(a, b).first();
+  return json({
+    chatId: chat.id,
+    user: { username: target.username, name: target.name, hasAvatar: Boolean(target.has_avatar) },
+  });
+}
+
+async function listChats(request, env) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const rows = await env.DB
+    .prepare(
+      'SELECT c.id AS id, c.last_message_at AS last_at, u.username AS username, u.name AS name, ' +
+        '(u.avatar IS NOT NULL) AS has_avatar, m.body AS last_body, m.sender_id AS last_sender, ' +
+        '(SELECT COUNT(*) FROM messages mm WHERE mm.chat_id = c.id AND mm.sender_id <> ?1 ' +
+        'AND mm.id > (CASE WHEN c.user_a = ?1 THEN c.a_read ELSE c.b_read END)) AS unread ' +
+        'FROM chats c ' +
+        'JOIN users u ON u.id = (CASE WHEN c.user_a = ?1 THEN c.user_b ELSE c.user_a END) ' +
+        'LEFT JOIN messages m ON m.id = c.last_message_id ' +
+        'WHERE (c.user_a = ?1 OR c.user_b = ?1) AND c.last_message_id > 0 ' +
+        'ORDER BY c.last_message_at DESC, c.id DESC LIMIT 100'
+    )
+    .bind(viewer.id)
+    .all();
+  const chats = ((rows && rows.results) || []).map((r) => ({
+    id: r.id,
+    user: { username: r.username, name: r.name, hasAvatar: Boolean(r.has_avatar) },
+    lastMessage: { body: r.last_body || '', mine: r.last_sender === viewer.id, createdAt: r.last_at },
+    unread: r.unread,
+  }));
+  return json({ chats });
+}
+
+async function unreadCount(request, env) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const row = await env.DB
+    .prepare(
+      'SELECT COUNT(*) AS n FROM messages m JOIN chats c ON c.id = m.chat_id ' +
+        'WHERE m.sender_id <> ?1 AND ((c.user_a = ?1 AND m.id > c.a_read) OR (c.user_b = ?1 AND m.id > c.b_read))'
+    )
+    .bind(viewer.id)
+    .first();
+  return json({ count: row ? row.n : 0 });
+}
+
+async function getMessages(request, env, url, chatId) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const chat = await getChat(env, chatId, viewer.id);
+  if (!chat) return json({ error: 'Chat not found.' }, 404);
+
+  const after = parseInt(url.searchParams.get('after') || '0', 10) || 0;
+  const before = parseInt(url.searchParams.get('before') || '0', 10) || 0;
+  let rows;
+  let hasMore = false;
+  if (after > 0) {
+    const res = await env.DB
+      .prepare('SELECT id, sender_id, body, created_at FROM messages WHERE chat_id = ? AND id > ? ORDER BY id ASC LIMIT 100')
+      .bind(chatId, after)
+      .all();
+    rows = (res && res.results) || [];
+  } else {
+    const res = before > 0
+      ? await env.DB
+          .prepare('SELECT id, sender_id, body, created_at FROM messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT 51')
+          .bind(chatId, before)
+          .all()
+      : await env.DB
+          .prepare('SELECT id, sender_id, body, created_at FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 51')
+          .bind(chatId)
+          .all();
+    rows = (res && res.results) || [];
+    hasMore = rows.length > 50;
+    rows = rows.slice(0, 50).reverse();
+  }
+
+  const peerId = peerOf(chat, viewer.id);
+  return json({
+    chat: { id: chat.id, user: await peerInfo(env, peerId) },
+    messages: rows.map((r) => shapeMessage(r, chatId)),
+    hasMore,
+    peerRead: readOf(chat, peerId),
+  });
+}
+
+async function sendMessage(request, env, ctx, chatId) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const chat = await getChat(env, chatId, viewer.id);
+  if (!chat) return json({ error: 'Chat not found.' }, 404);
+
+  const body = await readBody(request);
+  const text = cleanMessage(body && body.body);
+  if (!text) return json({ error: `Write a message (up to ${MSG_MAX} characters).` }, 400);
+
+  const t = now();
+  const recent = await env.DB
+    .prepare('SELECT COUNT(*) AS n FROM messages WHERE sender_id = ? AND created_at > ?')
+    .bind(viewer.id, t - 60)
+    .first();
+  if (recent && recent.n >= MSG_PER_MIN) {
+    return json({ error: 'You are sending messages too fast. Wait a moment.' }, 429);
+  }
+
+  const ins = await env.DB
+    .prepare('INSERT INTO messages (chat_id, sender_id, body, created_at) VALUES (?, ?, ?, ?)')
+    .bind(chatId, viewer.id, text, t)
+    .run();
+  const id = ins.meta.last_row_id;
+  const col = readCol(chat, viewer.id);
+  await env.DB
+    .prepare(
+      `UPDATE chats SET last_message_id = MAX(last_message_id, ?), last_message_at = MAX(last_message_at, ?), ${col} = MAX(${col}, ?) WHERE id = ?`
+    )
+    .bind(id, t, id, chatId)
+    .run();
+
+  const message = { id, chatId, senderId: viewer.id, body: text, createdAt: t };
+  const event = {
+    type: 'message',
+    chatId,
+    message,
+    from: { username: viewer.username, name: viewer.name, hasAvatar: Boolean(viewer.has_avatar) },
+  };
+  await push(env, ctx, peerOf(chat, viewer.id), event);
+  await push(env, ctx, viewer.id, event);
+  return json({ message });
+}
+
+async function markRead(request, env, ctx, chatId) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const chat = await getChat(env, chatId, viewer.id);
+  if (!chat) return json({ error: 'Chat not found.' }, 404);
+
+  const col = readCol(chat, viewer.id);
+  const before = readOf(chat, viewer.id);
+  await env.DB
+    .prepare(`UPDATE chats SET ${col} = MAX(${col}, last_message_id) WHERE id = ?`)
+    .bind(chatId)
+    .run();
+  const upTo = Math.max(before, chat.last_message_id);
+  if (upTo > before) {
+    await push(env, ctx, peerOf(chat, viewer.id), { type: 'read', chatId, upTo });
+  }
+  return json({ ok: true, upTo });
+}
+
+async function sendTyping(request, env, ctx, chatId) {
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const chat = await getChat(env, chatId, viewer.id);
+  if (!chat) return json({ error: 'Chat not found.' }, 404);
+  await push(env, ctx, peerOf(chat, viewer.id), { type: 'typing', chatId, username: viewer.username });
+  return json({ ok: true });
+}
+
+async function openSocket(request, env) {
+  if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+    return json({ error: 'Expected a WebSocket connection.' }, 426);
+  }
+  const viewer = await currentUser(request, env);
+  if (!viewer) return json({ error: 'Not signed in.' }, 401);
+  const origin = request.headers.get('Origin');
+  if (origin && new URL(origin).host !== new URL(request.url).host) {
+    return json({ error: 'Bad origin.' }, 403);
+  }
+  if (!env.HUB) return json({ error: 'Realtime is not set up.' }, 503);
+  const stub = env.HUB.get(env.HUB.idFromName(String(viewer.id)));
+  return stub.fetch(request);
+}
+
+// One of these exists per user. It holds that user's open WebSockets (phone, laptop...).
+export class ChatHub {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/push') {
+      const text = await request.text();
+      for (const ws of this.ctx.getWebSockets()) {
+        try {
+          ws.send(text);
+        } catch {
+          /* socket already gone */
+        }
+      }
+      return new Response('ok');
+    }
+    if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
+      const sockets = this.ctx.getWebSockets();
+      if (sockets.length >= 10) {
+        try {
+          sockets[0].close(1000, 'Too many connections');
+        } catch {
+          /* ignore */
+        }
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  webSocketMessage(ws, message) {
+    if (message === 'ping') {
+      try {
+        ws.send('pong');
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  webSocketClose(ws) {
+    try {
+      ws.close();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  webSocketError(ws) {
+    try {
+      ws.close(1011, 'error');
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 async function logout(request, env) {
@@ -829,7 +1144,7 @@ async function logout(request, env) {
 // ---------- entry ----------
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -853,6 +1168,10 @@ export default {
       if (route === 'POST /api/auth/change-password') return await changePassword(request, env);
       if (route === 'POST /api/logout-all') return await logoutAll(request, env);
       if (route === 'POST /api/logout') return await logout(request, env);
+      if (route === 'GET /api/ws') return await openSocket(request, env);
+      if (route === 'POST /api/chats/open') return await openChat(request, env);
+      if (route === 'GET /api/chats') return await listChats(request, env);
+      if (route === 'GET /api/unread') return await unreadCount(request, env);
       if (route === 'POST /api/avatar') return await setAvatar(request, env);
       if (route === 'POST /api/avatar/remove') return await removeAvatar(request, env);
       if (route === 'POST /api/follow') return await setFollow(request, env, true);
@@ -867,6 +1186,13 @@ export default {
       }
 
       let m;
+      if ((m = /^\/api\/chats\/(\d{1,12})\/(messages|read|typing)$/.exec(path))) {
+        const chatId = parseInt(m[1], 10);
+        if (m[2] === 'messages' && request.method === 'GET') return await getMessages(request, env, url, chatId);
+        if (m[2] === 'messages' && request.method === 'POST') return await sendMessage(request, env, ctx, chatId);
+        if (m[2] === 'read' && request.method === 'POST') return await markRead(request, env, ctx, chatId);
+        if (m[2] === 'typing' && request.method === 'POST') return await sendTyping(request, env, ctx, chatId);
+      }
       if (request.method === 'GET' && (m = /^\/api\/avatar\/([a-z][a-z0-9_]{2,23})$/.exec(path))) {
         return await getAvatar(request, env, m[1]);
       }

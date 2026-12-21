@@ -204,6 +204,54 @@
   .linkbtn { background: none; border: 0; padding: 0; font-family: inherit; font-size: 14px; font-weight: 650; cursor: pointer; color: var(--accent); }
   .linkbtn.muted { color: var(--muted); font-weight: 500; }
   .counter { text-align: right; font-size: 12px; color: var(--muted); margin: -4px 2px 10px; }
+
+  /* ---------- chat ---------- */
+  .nav-item { position: relative; }
+  .nav-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent);
+    color: var(--accent-ink); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+  @media (min-width: 900px) { .nav-badge { top: 15px; left: 30px; } }
+  .chat-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; background: none; border: 0; border-bottom: 1px solid var(--line);
+    color: var(--text); text-align: left; cursor: pointer; font-family: inherit; }
+  .chat-row:hover { background: var(--panel); }
+  .chat-row .mid { flex: 1; min-width: 0; }
+  .chat-row b { display: block; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row .prev { display: block; font-size: 13.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .chat-row.unread .prev { color: var(--text); font-weight: 600; }
+  .chat-row .when { font-size: 12px; color: var(--muted); display: block; text-align: right; margin-bottom: 4px; }
+  .chat-row .count { min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+  .chat-row .side { text-align: right; flex: none; }
+  .head-actions { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .head-actions .page-title { margin: 0; }
+  .page.chat-page { padding: 8px 12px 4px; }
+  .chat-wrap { display: flex; flex-direction: column; height: calc(100vh - 12px); height: calc(100dvh - 12px); }
+  .chat-head { display: flex; align-items: center; gap: 10px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+  .chat-head .who { flex: 1; min-width: 0; background: none; border: 0; text-align: left; color: var(--text); cursor: pointer; padding: 0; font-family: inherit; }
+  .chat-head .who b { display: block; font-size: 15.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-head .who span { display: block; font-size: 13px; color: var(--muted); }
+  .chat-head .who span.typing { color: var(--accent); }
+  .msgs { flex: 1; overflow-y: auto; padding: 12px 2px; display: flex; flex-direction: column; gap: 3px; overscroll-behavior: contain; }
+  .day { align-self: center; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+  .bubble { max-width: 80%; padding: 8px 12px 6px; border-radius: 18px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+  .bubble time { display: block; font-size: 10.5px; opacity: .7; margin-top: 2px; text-align: right; }
+  .bubble.mine { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 6px; }
+  .bubble.theirs { align-self: flex-start; background: var(--raised); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+  .bubble.pending { opacity: .6; }
+  .bubble.failed { background: transparent; border: 1px solid var(--err); color: var(--err); cursor: pointer; }
+  .status { align-self: flex-end; font-size: 12px; color: var(--muted); min-height: 16px; margin-right: 4px; }
+  .more { align-self: center; background: none; border: 1px solid var(--line2); color: var(--muted); border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
+  .composer { display: flex; gap: 8px; align-items: flex-end; padding-top: 10px; border-top: 1px solid var(--line); }
+  .composer textarea { flex: 1; min-height: 44px; max-height: 140px; height: 44px; border-radius: 22px; border: 1px solid var(--line2); background: var(--panel);
+    color: var(--text); font-size: 15px; padding: 11px 16px; resize: none; outline: none; font-family: inherit; line-height: 1.35; }
+  .composer textarea:focus { border-color: var(--accent); }
+  .send { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); cursor: pointer; display: flex;
+    align-items: center; justify-content: center; flex: none; }
+  .send:disabled { opacity: .45; cursor: default; }
+  @media (max-width: 899px) {
+    .chat-mode .nav, .chat-mode .topbar { display: none; }
+    .chat-mode .content { padding-bottom: 0; }
+  }
+  @media (min-width: 900px) { .chat-mode .content { padding-bottom: 0; } }
   .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line2);
     padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50; max-width: 90vw; }
   @media (min-width: 900px) { .toast { bottom: 32px; } }
@@ -660,6 +708,7 @@
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+    send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
     people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 11.5a3 3 0 1 0 0-6"/><path d="M18.5 14.2A6 6 0 0 1 21.5 20"/>'
   };
 
@@ -758,8 +807,25 @@
       var inner = it.icon ? icon(it.icon, 24) : (me ? avatarMini() : h('span'));
       var b = h('button', { type: 'button', class: 'nav-item' + (it.desk ? ' desk-only' : ''), 'data-key': it.key, 'aria-label': it.label,
         onclick: function () { go(it.hash); } }, [inner, h('span', { text: it.label })]);
+      if (it.key === 'chats') {
+        b.appendChild(h('span', { class: 'nav-badge', hidden: 'hidden', 'aria-label': 'Unread messages' }));
+      }
       nav.appendChild(b);
     });
+    setBadge(unread);
+  }
+
+  var unread = 0;
+  function setBadge(n) {
+    unread = Math.max(0, n);
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-badge'), function (el) {
+      el.textContent = unread > 99 ? '99+' : String(unread);
+      el.hidden = unread === 0;
+    });
+  }
+
+  function refreshUnread() {
+    api('/api/unread', 'GET').then(function (r) { if (r.ok) setBadge(r.data.count); }).catch(function () {});
   }
 
   function avatarMini() {
@@ -783,8 +849,12 @@
   function route() {
     if (!me) return;
     renderId += 1;
+    curChat = null;
+    clearInterval(pollTimer);
     var page = $('page');
     page.textContent = '';
+    page.className = 'page';
+    $('app').classList.remove('chat-mode');
     var parts = (location.hash || '#/').replace(/^#\/?/, '').split('/').filter(Boolean);
     var p0 = parts[0] || 'home';
     window.scrollTo(0, 0);
@@ -795,10 +865,8 @@
       setActive('create');
       return page.appendChild(emptyState('create', 'Create', 'Sharing photos and videos is coming in a later update.'));
     }
-    if (p0 === 'chats') {
-      setActive('chats');
-      return page.appendChild(emptyState('chat', 'Chats', 'Messages and groups arrive in the next update.'));
-    }
+    if (p0 === 'chats') { setActive('chats'); return pageChats(page); }
+    if (p0 === 'chat' && /^\d{1,12}$/.test(parts[1] || '')) { setActive('chats'); return pageChat(page, parseInt(parts[1], 10)); }
     if (p0 === 'u' && parts[1]) {
       var name = parts[1] === 'me' ? me.username : parts[1].toLowerCase();
       setActive(name === me.username ? 'profile' : '');
@@ -928,6 +996,7 @@
         row.appendChild(h('button', { type: 'button', class: 'btn secondary', text: 'Share profile', onclick: function () { shareProfile(u); } }));
       } else {
         row.appendChild(followBtn(u, true, function (d) { followersNum.textContent = String(d.followers); }));
+        row.appendChild(h('button', { type: 'button', class: 'btn secondary', text: 'Message', onclick: function () { startChat(u.username); } }));
       }
       page.appendChild(row);
 
@@ -1154,9 +1223,333 @@
     ]));
   }
 
+  // ----- chats -----
+  var curChat = null;
+  var pollTimer = null;
+  var readTimer = null;
+  var typingHideTimer = null;
+  var lastTypingSent = 0;
+  var tempSeq = 0;
+
+  function startChat(username) {
+    api('/api/chats/open', 'POST', { username: username }).then(function (r) {
+      if (!r.ok) { toast(r.data.error || 'Could not open the chat.'); return; }
+      go('#/chat/' + r.data.chatId);
+    }).catch(function () { toast('Network error. Try again.'); });
+  }
+
+  function fmtTime(sec) { return new Date(sec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function dayKey(sec) { var d = new Date(sec * 1000); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+  function dayLabel(sec) {
+    var now = Date.now() / 1000;
+    if (dayKey(sec) === dayKey(now)) return 'Today';
+    if (dayKey(sec) === dayKey(now - 86400)) return 'Yesterday';
+    return new Date(sec * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function shortWhen(sec) {
+    var now = Date.now() / 1000;
+    if (dayKey(sec) === dayKey(now)) return fmtTime(sec);
+    if (dayKey(sec) === dayKey(now - 86400)) return 'Yesterday';
+    return new Date(sec * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+
+  function pageChats(page) {
+    var id = renderId;
+    page.appendChild(h('div', { class: 'head-actions' }, [
+      h('h1', { class: 'page-title', text: 'Messages' }),
+      h('button', { type: 'button', class: 'btn sm', text: 'New message', onclick: function () { go('#/search'); } })
+    ]));
+    var out = h('div', { id: 'chat-list' }, [h('div', { class: 'note', text: 'Loading...' })]);
+    page.appendChild(out);
+    api('/api/chats', 'GET').then(function (r) {
+      if (id !== renderId) return;
+      out.textContent = '';
+      if (!r.ok) { out.appendChild(h('div', { class: 'note', text: r.data.error || 'Could not load chats.' })); return; }
+      if (!r.data.chats.length) {
+        out.appendChild(emptyState('chat', 'No messages yet', 'Find someone and say hello.', 'Find people', '#/search'));
+        return;
+      }
+      r.data.chats.forEach(function (c) {
+        var prev = (c.lastMessage.mine ? 'You: ' : '') + c.lastMessage.body.replace(/\s+/g, ' ');
+        var side = h('div', { class: 'side' }, [h('span', { class: 'when', text: shortWhen(c.lastMessage.createdAt) })]);
+        if (c.unread > 0) side.appendChild(h('span', { class: 'count', text: c.unread > 99 ? '99+' : String(c.unread) }));
+        out.appendChild(h('button', { type: 'button', class: 'chat-row' + (c.unread > 0 ? ' unread' : ''), onclick: function () { go('#/chat/' + c.id); } }, [
+          avatarEl(c.user, 48),
+          h('div', { class: 'mid' }, [h('b', { text: c.user.name || c.user.username }), h('span', { class: 'prev', text: prev })]),
+          side
+        ]));
+      });
+    }).catch(function () { out.textContent = ''; out.appendChild(h('div', { class: 'note', text: 'Network error.' })); });
+  }
+
+  function bubbleEl(m, extra) {
+    var mine = m.senderId === me.id;
+    var el = h('div', { class: 'bubble ' + (mine ? 'mine' : 'theirs') + (extra ? ' ' + extra : '') });
+    el.appendChild(document.createTextNode(m.body));
+    el.appendChild(h('time', { text: fmtTime(m.createdAt) }));
+    return el;
+  }
+
+  function atBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 120; }
+  function toBottom(box) { box.scrollTop = box.scrollHeight; }
+
+  function renderMsgs(keepFromBottom) {
+    var c = curChat;
+    if (!c) return;
+    var box = c.box;
+    var prevHeight = box.scrollHeight;
+    var prevTop = box.scrollTop;
+    box.textContent = '';
+    if (c.hasMore) {
+      box.appendChild(h('button', { type: 'button', class: 'more', text: 'Load earlier messages', onclick: loadOlder }));
+    }
+    var day = '';
+    c.msgs.forEach(function (m) {
+      var k = dayKey(m.createdAt);
+      if (k !== day) { day = k; box.appendChild(h('div', { class: 'day', text: dayLabel(m.createdAt) })); }
+      box.appendChild(bubbleEl(m));
+    });
+    c.lastDay = day;
+    c.statusEl = h('div', { class: 'status' });
+    box.appendChild(c.statusEl);
+    updateStatus();
+    if (keepFromBottom) box.scrollTop = box.scrollHeight - prevHeight + prevTop;
+    else toBottom(box);
+  }
+
+  function updateStatus() {
+    var c = curChat;
+    if (!c || !c.statusEl) return;
+    var last = c.msgs[c.msgs.length - 1];
+    c.statusEl.textContent = (last && last.senderId === me.id && c.peerRead >= last.id) ? 'Seen' : '';
+  }
+
+  function addMessage(m) {
+    var c = curChat;
+    if (!c || c.ids[m.id]) return;
+    c.ids[m.id] = true;
+    c.msgs.push(m);
+    var box = c.box;
+    var stick = atBottom(box) || m.senderId === me.id;
+    var k = dayKey(m.createdAt);
+    if (k !== c.lastDay) { c.lastDay = k; box.insertBefore(h('div', { class: 'day', text: dayLabel(m.createdAt) }), c.statusEl); }
+    box.insertBefore(bubbleEl(m), c.statusEl);
+    updateStatus();
+    if (stick) toBottom(box);
+  }
+
+  function loadOlder() {
+    var c = curChat;
+    if (!c || !c.msgs.length) return;
+    var cc = c;
+    api('/api/chats/' + c.id + '/messages?before=' + c.msgs[0].id, 'GET').then(function (r) {
+      if (curChat !== cc || !r.ok) return;
+      r.data.messages.forEach(function (m) { if (!cc.ids[m.id]) { cc.ids[m.id] = true; } });
+      cc.msgs = r.data.messages.concat(cc.msgs);
+      cc.hasMore = r.data.hasMore;
+      renderMsgs(true);
+    });
+  }
+
+  function markReadSoon() {
+    clearTimeout(readTimer);
+    readTimer = setTimeout(function () {
+      var c = curChat;
+      if (!c || document.visibilityState !== 'visible') return;
+      api('/api/chats/' + c.id + '/read', 'POST', {}).then(function () { refreshUnread(); }).catch(function () {});
+    }, 300);
+  }
+
+  function chatSync() {
+    var c = curChat;
+    if (!c) return;
+    var cc = c;
+    var lastId = cc.msgs.length ? cc.msgs[cc.msgs.length - 1].id : 0;
+    api('/api/chats/' + cc.id + '/messages' + (lastId ? '?after=' + lastId : ''), 'GET').then(function (r) {
+      if (curChat !== cc || !r.ok) return;
+      var fresh = false;
+      r.data.messages.forEach(function (m) { if (!cc.ids[m.id]) { addMessage(m); if (m.senderId !== me.id) fresh = true; } });
+      if (r.data.peerRead > cc.peerRead) { cc.peerRead = r.data.peerRead; updateStatus(); }
+      if (fresh) markReadSoon();
+    });
+  }
+
+  function showTyping(name) {
+    var c = curChat;
+    if (!c || !c.subEl) return;
+    c.subEl.textContent = 'typing...';
+    c.subEl.className = 'typing';
+    clearTimeout(typingHideTimer);
+    typingHideTimer = setTimeout(function () {
+      if (curChat === c) { c.subEl.textContent = '@' + c.user.username; c.subEl.className = ''; }
+    }, 4000);
+  }
+
+  function tempBubble(text) {
+    var m = { senderId: me.id, body: text, createdAt: Math.floor(Date.now() / 1000) };
+    var el = bubbleEl(m, 'pending');
+    curChat.box.insertBefore(el, curChat.statusEl);
+    curChat.statusEl.textContent = '';
+    toBottom(curChat.box);
+    return el;
+  }
+
+  function sendText(text, existing) {
+    var cc = curChat;
+    if (!cc) return;
+    var el = existing || tempBubble(text);
+    el.classList.remove('failed');
+    el.classList.add('pending');
+    el.onclick = null;
+    function fail(msg) {
+      el.classList.remove('pending');
+      el.classList.add('failed');
+      el.onclick = function () { sendText(text, el); };
+      if (msg) toast(msg);
+    }
+    api('/api/chats/' + cc.id + '/messages', 'POST', { body: text }).then(function (r) {
+      if (!r.ok) { fail(r.status === 429 ? r.data.error : 'Not sent. Tap the message to retry.'); return; }
+      if (el.parentNode) el.parentNode.removeChild(el);
+      if (curChat === cc) addMessage(r.data.message);
+    }).catch(function () { fail('Not sent. Tap the message to retry.'); });
+  }
+
+  function pageChat(page, chatId) {
+    var id = renderId;
+    page.className = 'page chat-page';
+    $('app').classList.add('chat-mode');
+    page.appendChild(h('div', { class: 'note', text: 'Loading...' }));
+    api('/api/chats/' + chatId + '/messages', 'GET').then(function (r) {
+      if (id !== renderId) return;
+      page.textContent = '';
+      if (!r.ok) { page.appendChild(backHead('Chat', '#/chats')); page.appendChild(emptyState('chat', 'Chat not found', 'This conversation does not exist.')); return; }
+      var peer = r.data.chat.user;
+      var subEl = h('span', { text: '@' + peer.username });
+      var head = h('div', { class: 'chat-head' }, [
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Back', onclick: function () { go('#/chats'); } }, [icon('back', 22, 2)]),
+        avatarEl(peer, 40),
+        h('button', { type: 'button', class: 'who', onclick: function () { go('#/u/' + peer.username); } }, [h('b', { text: peer.name || peer.username }), subEl])
+      ]);
+      var box = h('div', { class: 'msgs', id: 'msgs' });
+      var ta = h('textarea', { rows: '1', placeholder: 'Message...', maxlength: '2000', 'aria-label': 'Message' });
+      var sendBtn = h('button', { type: 'submit', class: 'send', 'aria-label': 'Send', disabled: 'disabled' }, [icon('send', 20, 2)]);
+      var form = h('form', { class: 'composer' }, [ta, sendBtn]);
+      page.appendChild(h('div', { class: 'chat-wrap' }, [head, box, form]));
+
+      var c = { id: chatId, user: peer, box: box, subEl: subEl, msgs: r.data.messages, ids: {}, hasMore: r.data.hasMore, peerRead: r.data.peerRead, statusEl: null, lastDay: '' };
+      c.msgs.forEach(function (m) { c.ids[m.id] = true; });
+      curChat = c;
+      renderMsgs(false);
+      if (!c.msgs.length) box.insertBefore(h('div', { class: 'note', text: 'Say hello to ' + (peer.name || peer.username) + '.' }), c.statusEl);
+      markReadSoon();
+
+      function grow() { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
+      ta.addEventListener('input', function () {
+        grow();
+        sendBtn.disabled = !ta.value.trim();
+        if (ta.value.trim() && Date.now() - lastTypingSent > 3000) {
+          lastTypingSent = Date.now();
+          api('/api/chats/' + chatId + '/typing', 'POST', {}).catch(function () {});
+        }
+      });
+      var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      ta.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey && !touch) { e.preventDefault(); form.requestSubmit(); }
+      });
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = ta.value.trim();
+        if (!text) return;
+        ta.value = '';
+        grow();
+        sendBtn.disabled = true;
+        sendText(text);
+        if (!touch) ta.focus();
+      });
+
+      clearInterval(pollTimer);
+      pollTimer = setInterval(function () { if (!ws || ws.readyState !== 1) chatSync(); }, 6000);
+      if (!touch) ta.focus();
+    }).catch(function () { if (id === renderId) { page.textContent = ''; page.appendChild(h('div', { class: 'note', text: 'Network error. Try again.' })); } });
+  }
+
+  // ----- realtime (WebSocket) -----
+  var ws = null;
+  var wsRetry = 0;
+  var wsPing = null;
+  var wsTimer = null;
+
+  function connectWS() {
+    if (!me || !window.WebSocket) return;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    var sock;
+    try { sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws'); }
+    catch (e) { return; }
+    ws = sock;
+    sock.onopen = function () {
+      wsRetry = 0;
+      clearInterval(wsPing);
+      wsPing = setInterval(function () { if (sock.readyState === 1) sock.send('ping'); }, 30000);
+      chatSync();
+      refreshUnread();
+    };
+    sock.onmessage = function (ev) {
+      if (ev.data === 'pong') return;
+      var d;
+      try { d = JSON.parse(ev.data); } catch (e) { return; }
+      onEvent(d);
+    };
+    sock.onclose = function () {
+      clearInterval(wsPing);
+      if (ws === sock) ws = null;
+      if (me) {
+        wsRetry = Math.min(wsRetry + 1, 6);
+        clearTimeout(wsTimer);
+        wsTimer = setTimeout(connectWS, Math.min(30000, 1000 * Math.pow(2, wsRetry)));
+      }
+    };
+    sock.onerror = function () { try { sock.close(); } catch (e) {} };
+  }
+
+  function closeWS() {
+    clearInterval(wsPing);
+    clearTimeout(wsTimer);
+    if (ws) { var s = ws; ws = null; try { s.close(); } catch (e) {} }
+  }
+
+  function onEvent(d) {
+    if (!me || !d) return;
+    var viewing = curChat && d.chatId === curChat.id;
+    if (d.type === 'message') {
+      var mine = d.message.senderId === me.id;
+      if (viewing) {
+        addMessage(d.message);
+        if (!mine) markReadSoon();
+      } else if (!mine) {
+        setBadge(unread + 1);
+        toast('New message from ' + (d.from.name || d.from.username));
+      }
+      if (/^#\/chats\/?$/.test(location.hash)) route();
+    } else if (d.type === 'read' && viewing) {
+      if (d.upTo > curChat.peerRead) { curChat.peerRead = d.upTo; updateStatus(); }
+    } else if (d.type === 'typing' && viewing) {
+      showTyping(d.username);
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!me || document.visibilityState !== 'visible') return;
+    connectWS();
+    refreshUnread();
+    if (curChat) { chatSync(); markReadSoon(); }
+  });
+  window.addEventListener('online', function () { connectWS(); });
+
   // ----- session -----
   function afterLogout() {
     me = null;
+    closeWS();
+    setBadge(0);
     $('app').hidden = true;
     $('l-id').value = '';
     $('l-pw').value = '';
@@ -1171,6 +1564,8 @@
     $('app').hidden = false;
     buildNav();
     route();
+    connectWS();
+    refreshUnread();
   }
 
   $('b-top-settings').appendChild(icon('settings', 22));

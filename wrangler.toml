@@ -10,6 +10,15 @@ binding = "ASSETS"
 binding = "DB"
 database_name = "zeviora-db"
 database_id = "7d7e5a0e-ebac-4ac6-833b-6f75fb647987"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "ChatHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatHub"]
+
 [vars]
 MAIL_FROM = "www.zeviora@gmail.com"
 MAIL_NAME = "Zeviora"
